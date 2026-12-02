@@ -74,6 +74,11 @@ public class Balloon : MonoBehaviour
     public bool HasOwner => owner != null;
     public bool CanBounceMeat { get; private set; } = false;
 
+    [HideInInspector] public bool emitShowcaseAudio = true;
+    [HideInInspector] public float showcaseTopDestroyY = 5.5f;
+    [HideInInspector] public float showcaseFloatScale = 1f;
+    [HideInInspector] public Transform showcaseKeepParent;
+
     private void CacheComponents()
     {
         if (spriteRenderer == null)
@@ -155,6 +160,15 @@ public class Balloon : MonoBehaviour
         UpdateVisual(); // อัปเดตภาพและสีลูกโป่งตอนเริ่ม
     }
 
+    public void EnsureBossFlashActive()
+    {
+        if (isBossFlash && gameObject.activeInHierarchy)
+        {
+            StopCoroutine(nameof(BossFlashRoutine));
+            StartCoroutine(BossFlashRoutine());
+        }
+    }
+
     private void ApplyHitShaderState(float flash, float wobble)
     {
         if (spriteRenderer == null) return;
@@ -217,12 +231,12 @@ public class Balloon : MonoBehaviour
         float phase = Random.Range(0f, Mathf.PI * 2f);
         float baseX = transform.position.x;
 
-        while (transform.position.y < 5.5f)
+        while (transform.position.y < showcaseTopDestroyY)
         {
             if (GameManager.Instance == null || !GameManager.Instance.DeathFreeze)
             {
-                float swayX = Mathf.Sin(Time.time * 2.5f + phase) * 0.2f;
-                transform.position = new Vector3(baseX + swayX, transform.position.y + floatUpSpeed * Time.deltaTime, 0f);
+                float swayX = Mathf.Sin(Time.time * 2.5f + phase) * 0.2f * showcaseFloatScale;
+                transform.position = new Vector3(baseX + swayX, transform.position.y + (floatUpSpeed * showcaseFloatScale) * Time.deltaTime, 0f);
             }
             yield return null;
         }
@@ -273,7 +287,8 @@ public class Balloon : MonoBehaviour
         owner?.OnBalloonDamaged(currentHP, maxHP);
 
         // ยังไม่แตก เล่นเสียงยิงตอดลูกโป่ง
-        AudioManager.Instance?.PlayBalloonDamage();
+        if (emitShowcaseAudio)
+            AudioManager.Instance?.PlayBalloonDamage();
 
         // สั่นเด้ง + กระพริบสว่าง HDR บน CartoonBalloon ShaderGraph
         hitReactionTimer = HitReactionDuration;
@@ -298,7 +313,41 @@ public class Balloon : MonoBehaviour
 
         if (fxPrefab != null)
         {
-            BalloonHitEffect.SpawnPooled(fxPrefab, pos, balloonCol);
+            if (showcaseKeepParent != null || showcaseFloatScale != 1f)
+            {
+                Transform fxParent = showcaseKeepParent != null ? showcaseKeepParent : transform.parent;
+                var go = Instantiate(fxPrefab, pos, Quaternion.identity, fxParent);
+                go.transform.localScale = go.transform.localScale * showcaseFloatScale;
+                ConfigureShowcaseFxHierarchy(go);
+                go.GetComponent<BalloonHitEffect>()?.InitAndPlay(balloonCol, showcaseFloatScale, fxParent, true);
+            }
+            else
+            {
+                BalloonHitEffect.SpawnPooled(fxPrefab, pos, balloonCol);
+            }
+        }
+    }
+
+    private static void ConfigureShowcaseFxHierarchy(GameObject go)
+    {
+        foreach (var sr in go.GetComponentsInChildren<SpriteRenderer>(true))
+        {
+            if (sr != null)
+            {
+                sr.sortingOrder = Mathf.Max(sr.sortingOrder, 14);
+                sr.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
+            }
+        }
+        foreach (var ps in go.GetComponentsInChildren<ParticleSystem>(true))
+        {
+            var m = ps.main;
+            m.scalingMode = ParticleSystemScalingMode.Hierarchy;
+            var psr = ps.GetComponent<ParticleSystemRenderer>();
+            if (psr != null)
+            {
+                psr.sortingOrder = Mathf.Max(psr.sortingOrder, 14);
+                psr.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
+            }
         }
     }
 
@@ -311,7 +360,7 @@ public class Balloon : MonoBehaviour
 
         owner = null; // ไม่มีหมาป่าเกาะแล้ว กลายเป็นลูกโป่งเปล่า!
         CanBounceMeat = false;
-        transform.SetParent(null); // หลุดจากตัวหมาป่า
+        transform.SetParent(showcaseKeepParent != null ? showcaseKeepParent : null, true); // หลุดจากตัวหมาป่า
         if (gameObject.activeInHierarchy)
             StartCoroutine(ReleaseAnimationRoutine());
         else
@@ -325,9 +374,9 @@ public class Balloon : MonoBehaviour
         if (col != null) col.enabled = true;
 
         float elapsed = 0f;
-        float floatUpSpeed = 2.2f;
+        float floatUpSpeed = 2.2f * showcaseFloatScale;
 
-        while (transform.position.y < 5.5f && elapsed < 4.5f)
+        while (transform.position.y < showcaseTopDestroyY && elapsed < 4.5f)
         {
             if (GameManager.Instance == null || !GameManager.Instance.DeathFreeze)
             {
@@ -348,7 +397,8 @@ public class Balloon : MonoBehaviour
         hitReactionTimer = 0f;
         ApplyHitShaderState(0f, 0f);
         ScoreManager.Instance?.AddBalloonPopScore(transform.position); // ได้คะแนน!
-        AudioManager.Instance?.PlayBalloonPop(); // เสียงแตก
+        if (emitShowcaseAudio)
+            AudioManager.Instance?.PlayBalloonPop(); // เสียงแตก
         owner?.OnBalloonPopped(); // บอกหมาป่าว่า "เห้ย ลูกโป่งแกแตกแล้ว ร่วงไปซะ!"
 
         SpawnPopEffect(); // ปล่อย Particle Effect ลูกโป่งแตก!
@@ -369,7 +419,18 @@ public class Balloon : MonoBehaviour
         if (fxPrefab != null)
         {
             Color balloonCol = GetBalloonColor();
-            BalloonPopEffect.SpawnPooled(fxPrefab, transform.position, balloonCol);
+            if (showcaseKeepParent != null || showcaseFloatScale != 1f)
+            {
+                Transform fxParent = showcaseKeepParent != null ? showcaseKeepParent : transform.parent;
+                var go = Instantiate(fxPrefab, transform.position, Quaternion.identity, fxParent);
+                go.transform.localScale = go.transform.localScale * showcaseFloatScale;
+                ConfigureShowcaseFxHierarchy(go);
+                go.GetComponent<BalloonPopEffect>()?.InitAndPlay(balloonCol, showcaseFloatScale, fxParent, true);
+            }
+            else
+            {
+                BalloonPopEffect.SpawnPooled(fxPrefab, transform.position, balloonCol);
+            }
         }
     }
 

@@ -3,6 +3,14 @@ using System.Collections;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
+public enum ShowcaseCutsceneKind
+{
+    MainMenuAttract = 0,
+    Stage1Intro = 1,
+    ChaseIntro = 2,
+    ClearReunion = 3
+}
+
 /// <summary>
 /// ระบบคัทซีนในฉากจริง (In-Scene Ground Cutscenes) ตามต้นฉบับ Pooyan (Arcade 1982 / NES 1985):
 /// 1. คัทซีนเกิดขึ้นที่พื้นล่างเสมอ (Bottom Ground: Y ≈ -3.75) ปรับแต่งได้ใน Inspector
@@ -146,9 +154,19 @@ public class StageCutsceneController : MonoBehaviour
 
     private Coroutine activeCutsceneRoutine;
 
+    [HideInInspector] public bool isShowcaseMode = false;
+    [HideInInspector] public bool emitShowcaseAudio = false;
+    [HideInInspector] public Transform showcaseParentRoot;
+    [HideInInspector] public PlayerController showcasePlayerOverride;
+    [HideInInspector] public ElevatorRope showcaseRopeOverride;
+    [HideInInspector] public MainMenuController showcaseMenuOverride;
+    [HideInInspector] public int showcaseActorMaskMode = 0; // 0 = None, 1 = VisibleInsideMask
+    private Vector3 showcaseSavedPlayerLocalPos;
+    private bool hasShowcaseSavedPlayerPos = false;
+
     private void Awake()
     {
-        Instance = this;
+        if (!isShowcaseMode) Instance = this;
         if (IsBonusSceneActive())
         {
             enableCutscenes = false;
@@ -157,7 +175,7 @@ public class StageCutsceneController : MonoBehaviour
 
     private void Start()
     {
-        if (playMainMenuLoop && enableCutscenes && !IsBonusSceneActive())
+        if (!isShowcaseMode && playMainMenuLoop && enableCutscenes && !IsBonusSceneActive())
         {
             if (activeCutsceneRoutine != null) StopCoroutine(activeCutsceneRoutine);
             activeCutsceneRoutine = StartCoroutine(MainMenuLoopCutsceneRoutine());
@@ -184,12 +202,96 @@ public class StageCutsceneController : MonoBehaviour
     private void OnDestroy()
     {
         StopCutsceneBGM(immediate: true);
-        if (IsPlayingCutscene)
+        if (!isShowcaseMode && IsPlayingCutscene)
         {
             SetGameplayPlayerVisible(true);
         }
         if (cutsceneRoot != null) Destroy(cutsceneRoot);
         if (Instance == this) Instance = null;
+    }
+
+    public void ConfigureForShowcaseBooth(Transform parentRoot, PlayerController playerRef = null, ElevatorRope ropeRef = null, MainMenuController menuRef = null, bool audioEnabled = false)
+    {
+        isShowcaseMode = true;
+        showcaseParentRoot = parentRoot != null ? parentRoot : transform;
+        showcasePlayerOverride = playerRef;
+        showcaseRopeOverride = ropeRef;
+        showcaseMenuOverride = menuRef;
+        emitShowcaseAudio = audioEnabled;
+        showcaseActorMaskMode = (int)SpriteMaskInteraction.VisibleInsideMask;
+
+        if (playerRef != null && !hasShowcaseSavedPlayerPos)
+        {
+            showcaseSavedPlayerLocalPos = playerRef.transform.localPosition;
+            hasShowcaseSavedPlayerPos = true;
+        }
+    }
+
+    public void StopShowcaseCutscene()
+    {
+        if (activeCutsceneRoutine != null)
+        {
+            StopCoroutine(activeCutsceneRoutine);
+            activeCutsceneRoutine = null;
+        }
+        IsPlayingCutscene = false;
+
+        if (cutsceneRoot != null) cutsceneRoot.SetActive(false);
+
+        if (isShowcaseMode && hasShowcaseSavedPlayerPos && showcasePlayerOverride != null)
+        {
+            showcasePlayerOverride.transform.localPosition = showcaseSavedPlayerLocalPos;
+            foreach (var sr in showcasePlayerOverride.GetComponentsInChildren<SpriteRenderer>(true))
+            {
+                if (sr.gameObject.name != "HeldMeatVisual")
+                    sr.gameObject.SetActive(true);
+            }
+            if (showcaseRopeOverride != null) showcaseRopeOverride.SetRopeVisible(true);
+        }
+
+        StopCutsceneBGM(immediate: true);
+    }
+
+    public void PlayShowcaseCutscene(ShowcaseCutsceneKind kind, int stage, Action onComplete)
+    {
+        StopShowcaseCutscene();
+        if (!gameObject.activeInHierarchy)
+        {
+            onComplete?.Invoke();
+            return;
+        }
+        activeCutsceneRoutine = StartCoroutine(RunShowcaseCutsceneWrapper(kind, stage, onComplete));
+    }
+
+    private IEnumerator RunShowcaseCutsceneWrapper(ShowcaseCutsceneKind kind, int stage, Action onComplete)
+    {
+        IsPlayingCutscene = true;
+
+        switch (kind)
+        {
+            case ShowcaseCutsceneKind.MainMenuAttract:
+            {
+                var menuCtrl = showcaseMenuOverride != null
+                    ? showcaseMenuOverride
+                    : FindFirstObjectByType<MainMenuController>(FindObjectsInactive.Include);
+                if (menuCtrl != null) menuCtrl.PrepareForShowcaseCutsceneReplay();
+                yield return RunMainMenuBalloonMarchRoutine(menuCtrl);
+                break;
+            }
+            case ShowcaseCutsceneKind.Stage1Intro:
+                yield return Stage1IntroRoutine(null);
+                break;
+            case ShowcaseCutsceneKind.ChaseIntro:
+                yield return StageChaseIntroRoutine(stage, null);
+                break;
+            case ShowcaseCutsceneKind.ClearReunion:
+                yield return StageClearReunionRoutine(stage, null);
+                break;
+        }
+
+        IsPlayingCutscene = false;
+        activeCutsceneRoutine = null;
+        onComplete?.Invoke();
     }
 
     /// <summary>
@@ -255,6 +357,23 @@ public class StageCutsceneController : MonoBehaviour
     // =========================================================================================
     private void SetGameplayPlayerVisible(bool visible)
     {
+        if (isShowcaseMode)
+        {
+            if (showcasePlayerOverride != null)
+            {
+                foreach (var sr in showcasePlayerOverride.GetComponentsInChildren<SpriteRenderer>(true))
+                {
+                    if (sr.gameObject.name != "HeldMeatVisual")
+                        sr.enabled = visible;
+                }
+            }
+            if (showcaseRopeOverride != null)
+            {
+                showcaseRopeOverride.SetRopeVisible(visible);
+            }
+            return;
+        }
+
         var player = FindFirstObjectByType<PlayerController>(FindObjectsInactive.Include);
         if (player != null)
         {
@@ -300,14 +419,16 @@ public class StageCutsceneController : MonoBehaviour
     // =========================================================================================
     // จัดการเสียงคัทซีนและเสียงฝีเท้าผ่าน AudioManager Prefab (รวมไว้ที่เดียว)
     // =========================================================================================
-    private static void ReportCutsceneRunner(AudioManager.GroundRunnerRole role, SpriteRenderer actor, bool isRunning = true, float pitchScale = 1f, float cadenceScale = 1f)
+    private void ReportCutsceneRunner(AudioManager.GroundRunnerRole role, SpriteRenderer actor, bool isRunning = true, float pitchScale = 1f, float cadenceScale = 1f)
     {
+        if (isShowcaseMode && !emitShowcaseAudio) return;
         if (!isRunning || actor == null || !actor.gameObject.activeInHierarchy || AudioManager.Instance == null) return;
         AudioManager.Instance.NotifyCutsceneRunner(role, actor.transform.position.x, pitchScale, cadenceScale);
     }
 
-    private static void TryBeginCutsceneFadeOut(ref bool triggered, bool shouldStartFade)
+    private void TryBeginCutsceneFadeOut(ref bool triggered, bool shouldStartFade)
     {
+        if (isShowcaseMode && !emitShowcaseAudio) return;
         if (!triggered && shouldStartFade)
         {
             triggered = true;
@@ -320,8 +441,9 @@ public class StageCutsceneController : MonoBehaviour
         return AudioManager.Instance != null ? AudioManager.Instance.CutsceneFadeOutDuration : 1.1f;
     }
 
-    private static void StopCutsceneBGM(bool immediate = false)
+    private void StopCutsceneBGM(bool immediate = false)
     {
+        if (isShowcaseMode && !emitShowcaseAudio) return;
         AudioManager.Instance?.StopGroundRunAudio();
         if (immediate)
             AudioManager.Instance?.StopCutsceneAudio();
@@ -359,7 +481,8 @@ public class StageCutsceneController : MonoBehaviour
         SetActorAnimSpeed(cutscenePiglet2, speedScale);
         SetActorAnimSpeed(cutsceneWolf, speedScale);
 
-        AudioManager.Instance?.PlayStageCutsceneBGM(stage: 1, isClear: false);
+        if (!isShowcaseMode || emitShowcaseAudio)
+            AudioManager.Instance?.PlayStageCutsceneBGM(stage: 1, isClear: false);
 
         float duration = 7.6f;
         float elapsed = 0f;
@@ -474,12 +597,12 @@ public class StageCutsceneController : MonoBehaviour
         SetActorAnimSpeed(cutscenePiglet2, 1f);
         SetActorAnimSpeed(cutsceneMama, 1f);
         cutsceneRoot.SetActive(false);
-        SetGameplayPlayerVisible(true);
+        if (!isShowcaseMode) SetGameplayPlayerVisible(true);
 
         IsPlayingCutscene = false;
         activeCutsceneRoutine = null;
         StopCutsceneBGM();
-        AudioManager.Instance?.ResumeStageBGM();
+        if (!isShowcaseMode) AudioManager.Instance?.ResumeStageBGM();
 
         onComplete?.Invoke();
     }
@@ -498,11 +621,11 @@ public class StageCutsceneController : MonoBehaviour
 
         yield return RunChaseCutsceneRoutine(stage);
 
-        SetGameplayPlayerVisible(true);
+        if (!isShowcaseMode) SetGameplayPlayerVisible(true);
         IsPlayingCutscene = false;
         activeCutsceneRoutine = null;
         StopCutsceneBGM();
-        AudioManager.Instance?.ResumeStageBGM();
+        if (!isShowcaseMode) AudioManager.Instance?.ResumeStageBGM();
 
         onComplete?.Invoke();
     }
@@ -568,7 +691,9 @@ public class StageCutsceneController : MonoBehaviour
         PlayActorAnim(cutscenePiglet1, pigletWalkState, pigletCutsceneAnimator);
         PlayActorAnim(cutscenePiglet2, pigletWalkState, pigletCutsceneAnimator);
 
-        bool pausedMainMenuBgm = AudioManager.Instance != null && AudioManager.Instance.PlayMainMenuCutsceneAudio();
+        bool pausedMainMenuBgm = (!isShowcaseMode || emitShowcaseAudio)
+            && AudioManager.Instance != null
+            && AudioManager.Instance.PlayMainMenuCutsceneAudio();
 
         float gap = Mathf.Max(0.5f, mainMenuFormationSpacing);
         float wolfLead = Mathf.Max(0.6f, mainMenuWolfLeadGap);
@@ -650,7 +775,8 @@ public class StageCutsceneController : MonoBehaviour
                             0f
                         );
                         cutsceneBalloon.sortingOrder = 13; // ซ่อนเชือกใต้ฝ่ามือลูกหมู (order 14) ให้ดูเหมือนกำไว้ในมือ
-                        cutsceneBalloon.transform.position = handPos;
+                        if (isShowcaseMode) cutsceneBalloon.transform.localPosition = handPos;
+                        else cutsceneBalloon.transform.position = handPos;
                         cutsceneBalloon.transform.localScale = new Vector3(heldBalloonScale, heldBalloonScale, 1f);
                         // เอียงตัวลูกโป่งลู่ลมไปด้านหลังเล็กน้อย while bottom knot stays in Piglet's fist
                         cutsceneBalloon.transform.rotation = Quaternion.Euler(0f, 0f, -12f + Mathf.Sin(elapsed * 10f) * 3f);
@@ -662,7 +788,8 @@ public class StageCutsceneController : MonoBehaviour
                             balloonStartPos = handPos;
                             balloonFloatElapsed = 0f;
                             releaseCarryVelX = -moveSpeedPerSec * 0.35f;
-                            AudioManager.Instance?.PlayMainMenuBalloonReleaseSFX();
+                            if (!isShowcaseMode || emitShowcaseAudio)
+                                AudioManager.Instance?.PlayMainMenuBalloonReleaseSFX();
                         }
                     }
                     else
@@ -685,7 +812,9 @@ public class StageCutsceneController : MonoBehaviour
 
                         // เอียงลูกโป่งส่ายเบาๆ ตามจังหวะลม (หายตรงเมื่อเข้าจุดจอด)
                         float tiltZ = -Mathf.Cos(balloonFloatElapsed * 6.5f) * 14f * (1f - rawT);
-                        cutsceneBalloon.transform.position = new Vector3(curX, curY, 0f);
+                        Vector3 floatPos = new Vector3(curX, curY, 0f);
+                        if (isShowcaseMode) cutsceneBalloon.transform.localPosition = floatPos;
+                        else cutsceneBalloon.transform.position = floatPos;
                         cutsceneBalloon.transform.rotation = Quaternion.Euler(0f, 0f, tiltZ);
 
                         // ยืดหดเบาๆ ตอนปล่อยออกจากมือ (Squash & Stretch) แล้วปรับขนาดพอดีปุ่ม Select
@@ -698,7 +827,8 @@ public class StageCutsceneController : MonoBehaviour
                             cutsceneBalloon.transform.rotation = Quaternion.identity;
                             cutsceneBalloon.gameObject.SetActive(false);
                             menuCtrl?.CompleteCutsceneBalloonDelivery();
-                            AudioManager.Instance?.PlayMainMenuBalloonDockSFX();
+                            if (!isShowcaseMode || emitShowcaseAudio)
+                                AudioManager.Instance?.PlayMainMenuBalloonDockSFX();
                             balloonDocked = true;
                         }
                     }
@@ -735,26 +865,35 @@ public class StageCutsceneController : MonoBehaviour
             cutsceneWolf.transform.localScale = new Vector3(actorScale, actorScale, 1f);
         }
         StopCutsceneBGM();
-        if (pausedMainMenuBgm)
+        if (!isShowcaseMode && pausedMainMenuBgm)
         {
             AudioManager.Instance?.UnPauseOrPlayMainMenuBGM();
         }
         cutsceneRoot.SetActive(false);
     }
 
-    private static void GetMainMenuCursorTarget(MainMenuController menuCtrl, out Vector3 worldCenter, out float worldHeight)
+    private void GetMainMenuCursorTarget(MainMenuController menuCtrl, out Vector3 worldCenter, out float worldHeight)
     {
         worldCenter = new Vector3(-1.94f, -0.93f, 0f);
         worldHeight = 0.65f;
 
         if (menuCtrl == null || menuCtrl.BalloonCursorRect == null) return;
-        Camera cam = Camera.main != null ? Camera.main : FindFirstObjectByType<Camera>();
-        if (cam == null) return;
-
         RectTransform rt = menuCtrl.BalloonCursorRect;
         Canvas canvas = rt.GetComponentInParent<Canvas>();
         Vector3[] corners = new Vector3[4];
         rt.GetWorldCorners(corners);
+
+        if (isShowcaseMode && showcaseParentRoot != null && canvas != null && canvas.renderMode == RenderMode.WorldSpace)
+        {
+            Vector3 localBL = showcaseParentRoot.InverseTransformPoint(corners[0]);
+            Vector3 localTR = showcaseParentRoot.InverseTransformPoint(corners[2]);
+            worldCenter = new Vector3((localBL.x + localTR.x) * 0.5f, (localBL.y + localTR.y) * 0.5f, 0f);
+            worldHeight = Mathf.Max(0.1f, Mathf.Abs(localTR.y - localBL.y));
+            return;
+        }
+
+        Camera cam = Camera.main != null ? Camera.main : FindFirstObjectByType<Camera>();
+        if (cam == null) return;
 
         Vector3 screenBottomLeft = (canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay && canvas.worldCamera != null)
             ? canvas.worldCamera.WorldToScreenPoint(corners[0])
@@ -784,7 +923,8 @@ public class StageCutsceneController : MonoBehaviour
         PlayActorAnim(cutscenePiglet2, pigletWalkState, pigletCutsceneAnimator);
         PlayActorAnim(cutsceneMama, mamaWalkState, mamaCutsceneAnimator);
 
-        AudioManager.Instance?.PlayStageCutsceneBGM(stage: stage, isClear: false);
+        if (!isShowcaseMode || emitShowcaseAudio)
+            AudioManager.Instance?.PlayStageCutsceneBGM(stage: stage, isClear: false);
 
         // ปรับความเร็วและระยะห่างผ่านค่า public ใน Inspector
         float duration = Mathf.Max(0.5f, chaseCutsceneDuration);
@@ -851,16 +991,19 @@ public class StageCutsceneController : MonoBehaviour
     private IEnumerator StageClearReunionRoutine(int stage, Action onComplete)
     {
         IsPlayingCutscene = true;
-        AudioManager.Instance?.PlayStageCutsceneBGM(stage: stage, isClear: true);
+        if (!isShowcaseMode || emitShowcaseAudio)
+            AudioManager.Instance?.PlayStageCutsceneBGM(stage: stage, isClear: true);
 
         // 1. จัดการตัวผู้เล่น (กระเช้า + แม่หมู) และเชือกให้พร้อม
-        var player = FindFirstObjectByType<PlayerController>(FindObjectsInactive.Include);
+        var player = (isShowcaseMode && showcasePlayerOverride != null)
+            ? showcasePlayerOverride
+            : FindFirstObjectByType<PlayerController>(FindObjectsInactive.Include);
         bool prevPlayerEnabled = true;
         Transform inBasketMama = null;
 
         if (player != null)
         {
-            if (!player.gameObject.activeSelf)
+            if (!isShowcaseMode && !player.gameObject.activeSelf)
             {
                 player.gameObject.SetActive(true);
                 player.Respawn();
@@ -870,6 +1013,17 @@ public class StageCutsceneController : MonoBehaviour
             if (inBasketMama == null) inBasketMama = player.transform.Find("SpringMamaPig");
             if (inBasketMama == null) inBasketMama = player.transform.Find("WinterMamaPig");
             if (inBasketMama == null) inBasketMama = player.transform.Find("MamaPig");
+            if (inBasketMama == null)
+            {
+                foreach (var childSr in player.GetComponentsInChildren<SpriteRenderer>(true))
+                {
+                    if (childSr.gameObject.name.Contains("Mama"))
+                    {
+                        inBasketMama = childSr.transform;
+                        break;
+                    }
+                }
+            }
 
             // เปิดแสดงผลสไปรต์ทุกชิ้น (เกราะกระเช้าบน, เกราะกระเช้าล่าง, แม่หมู)
             foreach (var sr in player.GetComponentsInChildren<SpriteRenderer>(true))
@@ -885,7 +1039,9 @@ public class StageCutsceneController : MonoBehaviour
             player.enabled = false;
         }
 
-        var rope = FindFirstObjectByType<ElevatorRope>(FindObjectsInactive.Include);
+        var rope = (isShowcaseMode && showcaseRopeOverride != null)
+            ? showcaseRopeOverride
+            : FindFirstObjectByType<ElevatorRope>(FindObjectsInactive.Include);
         if (rope != null)
         {
             rope.enabled = true;
@@ -901,7 +1057,9 @@ public class StageCutsceneController : MonoBehaviour
         if (cutscenePiglet1 != null) cutscenePiglet1.gameObject.SetActive(false); // ยังไม่มีลูกหมูมายืนรอในเฟสลงกระเช้า
         if (cutscenePiglet2 != null) cutscenePiglet2.gameObject.SetActive(false);
 
-        Vector3 startGondolaPos = player != null ? player.transform.position : new Vector3(3.81f, 0.83f, 0f);
+        Vector3 startGondolaPos = player != null
+            ? (isShowcaseMode ? player.transform.localPosition : player.transform.position)
+            : new Vector3(3.81f, 0.83f, 0f);
         // คำนวณพิกัดระดับพื้นล่างสุดที่ก้นกระเช้าแตะพื้นหญ้าพอดี (-3.75 + 0.92 = -2.83)
         float basketGroundY = groundY + 0.92f;
         Vector3 groundGondolaPos = new Vector3(startGondolaPos.x, basketGroundY, startGondolaPos.z);
@@ -919,7 +1077,8 @@ public class StageCutsceneController : MonoBehaviour
 
             if (player != null)
             {
-                player.transform.position = curGondolaPos;
+                if (isShowcaseMode) player.transform.localPosition = curGondolaPos;
+                else player.transform.position = curGondolaPos;
             }
 
             yield return null;
@@ -927,7 +1086,8 @@ public class StageCutsceneController : MonoBehaviour
 
         if (player != null)
         {
-            player.transform.position = groundGondolaPos;
+            if (isShowcaseMode) player.transform.localPosition = groundGondolaPos;
+            else player.transform.position = groundGondolaPos;
         }
 
         // -----------------------------------------------------------------------------------------
@@ -1052,7 +1212,7 @@ public class StageCutsceneController : MonoBehaviour
             cutsceneWolf.transform.localScale = new Vector3(actorScale, actorScale, 1f);
         }
         cutsceneRoot.SetActive(false);
-        if (inBasketMama != null)
+        if (!isShowcaseMode && inBasketMama != null)
         {
             inBasketMama.gameObject.SetActive(true);
         }
@@ -1078,8 +1238,10 @@ public class StageCutsceneController : MonoBehaviour
         if (cutsceneRoot == null)
         {
             cutsceneRoot = new GameObject("[InSceneCutsceneActors]");
-            cutsceneRoot.transform.position = Vector3.zero;
-            cutsceneRoot.transform.rotation = Quaternion.identity;
+            if (isShowcaseMode && showcaseParentRoot != null)
+                cutsceneRoot.transform.SetParent(showcaseParentRoot, false);
+            cutsceneRoot.transform.localPosition = Vector3.zero;
+            cutsceneRoot.transform.localRotation = Quaternion.identity;
             cutsceneRoot.transform.localScale = Vector3.one;
 
             cutsceneMama = CreateActor("Cutscene_Mama", cutsceneRoot.transform, sampleMamaSprite, 15, mamaCutsceneAnimator);
@@ -1094,6 +1256,11 @@ public class StageCutsceneController : MonoBehaviour
                 balloonObj.name = "Cutscene_Balloon";
                 foreach (var col in balloonObj.GetComponentsInChildren<Collider2D>(true)) col.enabled = false;
                 foreach (var b in balloonObj.GetComponentsInChildren<Balloon>(true)) b.enabled = false;
+                if (isShowcaseMode)
+                {
+                    foreach (var sr in balloonObj.GetComponentsInChildren<SpriteRenderer>(true))
+                        sr.maskInteraction = (SpriteMaskInteraction)showcaseActorMaskMode;
+                }
                 cutsceneBalloon = balloonObj.GetComponentInChildren<SpriteRenderer>(true);
                 if (cutsceneBalloon != null) cutsceneBalloon.sortingOrder = 16;
                 balloonObj.SetActive(false);
@@ -1151,6 +1318,8 @@ public class StageCutsceneController : MonoBehaviour
         sr.sprite = sprite;
         sr.sortingLayerName = "Default";
         sr.sortingOrder = sortingOrder;
+        if (isShowcaseMode)
+            sr.maskInteraction = (SpriteMaskInteraction)showcaseActorMaskMode;
 
         if (animController != null)
         {
@@ -1248,7 +1417,10 @@ public class StageCutsceneController : MonoBehaviour
 
         if (!actor.gameObject.activeSelf) actor.gameObject.SetActive(true);
 
-        actor.transform.position = worldPos;
+        if (isShowcaseMode)
+            actor.transform.localPosition = worldPos;
+        else
+            actor.transform.position = worldPos;
 
         // สไปรต์ต้นฉบับทุกตัว (หมาป่า, แม่หมู, ลูกหมู) วาดหันหน้าไปทางขวา
         // - วิ่งไปทางซ้าย (faceLeft = true) -> flipX = true เพื่อหันซ้าย
@@ -1261,36 +1433,33 @@ public class StageCutsceneController : MonoBehaviour
     /// </summary>
     private void ExtractSampleVisuals()
     {
+        PlayerController scopedPc = (isShowcaseMode && showcaseParentRoot != null)
+            ? (showcasePlayerOverride != null ? showcasePlayerOverride : showcaseParentRoot.GetComponentInChildren<PlayerController>(true))
+            : null;
+        if (scopedPc == null) scopedPc = FindFirstObjectByType<PlayerController>(FindObjectsInactive.Include);
+
         // 1. ดึงสไปรต์แม่หมู
-        if (sampleMamaSprite == null)
+        if (sampleMamaSprite == null && scopedPc != null)
         {
-            var pc = FindFirstObjectByType<PlayerController>(FindObjectsInactive.Include);
-            if (pc != null)
+            foreach (var sr in scopedPc.GetComponentsInChildren<SpriteRenderer>(true))
             {
-                foreach (var sr in pc.GetComponentsInChildren<SpriteRenderer>(true))
+                if (sr.gameObject.name.Contains("Mama") && sr.sprite != null)
                 {
-                    if (sr.gameObject.name.Contains("Mama") && sr.sprite != null)
-                    {
-                        sampleMamaSprite = sr.sprite;
-                        break;
-                    }
+                    sampleMamaSprite = sr.sprite;
+                    break;
                 }
             }
         }
 
         // 2. ดึงสไปรต์กระเช้า
-        if (sampleBasketSprite == null)
+        if (sampleBasketSprite == null && scopedPc != null)
         {
-            var pc = FindFirstObjectByType<PlayerController>(FindObjectsInactive.Include);
-            if (pc != null)
+            foreach (var sr in scopedPc.GetComponentsInChildren<SpriteRenderer>(true))
             {
-                foreach (var sr in pc.GetComponentsInChildren<SpriteRenderer>(true))
+                if (sr.sprite != null && (sr.gameObject.name.Contains("5798") || sr.gameObject.name.Contains("Buttom") || sr.gameObject.name.Contains("Basket")))
                 {
-                    if (sr.sprite != null && (sr.gameObject.name.Contains("5798") || sr.gameObject.name.Contains("Buttom") || sr.gameObject.name.Contains("Basket")))
-                    {
-                        sampleBasketSprite = sr.sprite;
-                        break;
-                    }
+                    sampleBasketSprite = sr.sprite;
+                    break;
                 }
             }
         }
@@ -1298,7 +1467,10 @@ public class StageCutsceneController : MonoBehaviour
         // 3. ดึงสไปรต์หมาป่า
         if (sampleWolfSprite == null)
         {
-            var ws = FindFirstObjectByType<WolfSpawner>(FindObjectsInactive.Include);
+            var ws = (isShowcaseMode && showcaseParentRoot != null)
+                ? showcaseParentRoot.GetComponentInChildren<WolfSpawner>(true)
+                : null;
+            if (ws == null) ws = FindFirstObjectByType<WolfSpawner>(FindObjectsInactive.Include);
             if (ws != null && ws.WolfPrefab != null)
             {
                 foreach (var sr in ws.WolfPrefab.GetComponentsInChildren<SpriteRenderer>(true))
@@ -1324,7 +1496,10 @@ public class StageCutsceneController : MonoBehaviour
         // 4. ดึงสไปรต์ลูกหมู
         if (samplePigletSprite == null)
         {
-            foreach (var sr in FindObjectsByType<SpriteRenderer>(FindObjectsInactive.Include))
+            var srs = (isShowcaseMode && showcaseParentRoot != null)
+                ? showcaseParentRoot.GetComponentsInChildren<SpriteRenderer>(true)
+                : FindObjectsByType<SpriteRenderer>(FindObjectsInactive.Include);
+            foreach (var sr in srs)
             {
                 if (sr.name.Contains("Piglet") && sr.sprite != null)
                 {

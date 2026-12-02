@@ -37,8 +37,48 @@ public class ElevatorRope : MonoBehaviour
     private bool isRopeSuppressed = false;
     private PlayerController cachedPlayer;
     private bool wasPlayerDead = false;
+    [SerializeField, HideInInspector] private bool isShowcaseBooth = false;
+    [HideInInspector] public bool emitRopeSound = true;
 
     public LineRenderer LineRenderer => lineRenderer;
+    public Transform PigletHand => pigletHand;
+    public Animator Piglet1 => piglet1;
+    public Animator Piglet2 => piglet2;
+    public ParticleSystem PulleyDustFX => pulleyDustFX;
+    public float PulleyY => pulleyY;
+    public float GondolaOffset => gondolaOffset;
+    public float RopeWidth => ropeWidth;
+    public float CornerRadius => cornerRadius;
+
+    public void ConfigureForShowcaseBooth(
+        float boothPulleyY,
+        float boothGondolaOffset,
+        float boothRopeWidth,
+        float boothCornerRadius,
+        ParticleSystem boothPulleyDustFX,
+        bool audioEnabled)
+    {
+        isShowcaseBooth = true;
+        pulleyY = boothPulleyY;
+        gondolaOffset = boothGondolaOffset;
+        ropeWidth = boothRopeWidth;
+        cornerRadius = boothCornerRadius;
+        if (boothPulleyDustFX != null)
+            pulleyDustFX = boothPulleyDustFX;
+        emitRopeSound = audioEnabled;
+        if (lineRenderer != null)
+        {
+            lineRenderer.startWidth = ropeWidth;
+            lineRenderer.endWidth = ropeWidth;
+        }
+    }
+
+    public void SetShowcaseAudioEnabled(bool enabled)
+    {
+        emitRopeSound = enabled;
+        if (!enabled)
+            AudioManager.Instance?.SetRopePullSound(false);
+    }
 
     /// <summary>
     /// สั่งซ่อนหรือแสดงเชือก (เช่น ตอนเล่นคัทซีนก่อนเริ่มด่าน 1 และด่าน 2)
@@ -67,7 +107,7 @@ public class ElevatorRope : MonoBehaviour
         cachedPlayer = GetComponent<PlayerController>();
         lastPosition = transform.position;
 
-        if (ropeWidth <= 0.06f) ropeWidth = 0.12f; // ปรับความหนาให้เห็นลวดลายเกลียวเชือกสวยงาม
+        if (!isShowcaseBooth && ropeWidth <= 0.06f) ropeWidth = 0.12f; // ปรับความหนาให้เห็นลวดลายเกลียวเชือกสวยงาม
 
         if (lineRenderer != null)
         {
@@ -91,8 +131,8 @@ public class ElevatorRope : MonoBehaviour
             lineRenderer.numCapVertices = 2;
         }
 
-        // โหลด Particle Effect ฝุ่นรอกหมุนอัตโนมัติหากยังไม่ได้ใส่
-        if (pulleyDustFX == null)
+        // โหลด Particle Effect ฝุ่นรอกหมุนอัตโนมัติหากยังไม่ได้ใส่ (ข้ามใน Showcase เพื่อไม่ให้เสกออกนอกฉาก)
+        if (!isShowcaseBooth && pulleyDustFX == null)
         {
             var fxPrefab = Resources.Load<GameObject>("FX/RopePulleyFX");
             if (fxPrefab != null)
@@ -239,7 +279,8 @@ public class ElevatorRope : MonoBehaviour
         
         // ถ้ากระเช้าขยับอยู่ ถือว่ากำลังดึงเชือก
         bool currentlyMoving = Mathf.Abs(speed) > 0.05f;
-        AudioManager.Instance?.SetRopePullSound(currentlyMoving);
+        if (emitRopeSound)
+            AudioManager.Instance?.SetRopePullSound(currentlyMoving);
         
         // สลับ State อนิเมชัน
         if (currentlyMoving != isPulling)

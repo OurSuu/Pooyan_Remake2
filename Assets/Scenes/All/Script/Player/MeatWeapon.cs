@@ -60,10 +60,14 @@ public class MeatWeapon : MonoBehaviour
     private float currentVx;
     private float currentVy;
     private bool hasHitGround;
+    private Vector3 initialLocalScale = Vector3.one;
+
+    [HideInInspector] public bool emitShowcaseAudio = true;
 
     private void Awake()
     {
         gameObject.tag = GameConstants.TagMeat;
+        initialLocalScale = transform.localScale;
         rb = GetComponent<Rigidbody2D>();
         cachedCollider = GetComponent<Collider2D>();
         cachedRenderer = GetComponentInChildren<SpriteRenderer>();
@@ -76,6 +80,51 @@ public class MeatWeapon : MonoBehaviour
             currentVx = speedX;
             currentVy = 0f;
             rb.linearVelocity = new Vector2(currentVx, currentVy);
+        }
+    }
+
+    public void ConfigureForShowcaseBooth(float scale, float customGroundStopY, float customDestroyX, float customDestroyY, bool audioEnabled)
+    {
+        emitShowcaseAudio = audioEnabled;
+        transform.localScale = initialLocalScale * scale;
+        speedX *= scale;
+        minHorizontalSpeed *= scale;
+        horizontalDeceleration *= scale;
+        dropAcceleration *= scale;
+        maxFallSpeed *= scale;
+        balloonBounceSpeedY *= scale;
+        homingVerticalAccel *= scale;
+        homingColumnBrakeAccel *= scale;
+        groundStopY = customGroundStopY;
+        destroyX = customDestroyX;
+        destroyY = customDestroyY;
+
+        currentVx = speedX;
+        currentVy = 0f;
+        if (rb != null)
+        {
+            rb.linearVelocity = new Vector2(currentVx, currentVy);
+        }
+
+        foreach (var sr in GetComponentsInChildren<SpriteRenderer>(true))
+        {
+            if (sr != null) sr.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
+        }
+        foreach (var trail in GetComponentsInChildren<TrailRenderer>(true))
+        {
+            if (trail != null) trail.widthMultiplier *= scale;
+        }
+        foreach (var ps in GetComponentsInChildren<ParticleSystem>(true))
+        {
+            if (ps == null) continue;
+            var main = ps.main;
+            main.scalingMode = ParticleSystemScalingMode.Hierarchy;
+            var psr = ps.GetComponent<ParticleSystemRenderer>();
+            if (psr != null)
+            {
+                psr.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
+                psr.sortingOrder = Mathf.Max(psr.sortingOrder, 12);
+            }
         }
     }
 
@@ -339,7 +388,8 @@ public class MeatWeapon : MonoBehaviour
                     rb.linearVelocity = new Vector2(currentVx, currentVy);
 
                 auraEffect?.OnBounce();
-                AudioManager.Instance?.PlayMeatBounce();
+                if (emitShowcaseAudio)
+                    AudioManager.Instance?.PlayMeatBounce();
             }
             return;
         }
@@ -362,7 +412,8 @@ public class MeatWeapon : MonoBehaviour
             if (balloon != null) ignoredBalloons.Add(balloon);
 
             ScoreManager.Instance?.AddMeatComboScore(wolf.transform.position);
-            AudioManager.Instance?.PlayMeatHit();
+            if (emitShowcaseAudio)
+                AudioManager.Instance?.PlayMeatHit();
 
             wolf.OnMeatHit();
 

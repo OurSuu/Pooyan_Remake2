@@ -19,7 +19,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &2412865442733405823
 Transform:
   m_ObjectHideFlags: 0
@@ -179,5 +179,7 @@ MonoBehaviour:
   enableSoftHoming: 1
   homingVerticalAccel: 14.5
   homingColumnBrakeAccel: 12
+  groundStopY: -3.45
   destroyY: -6
   destroyX: -11
+  emitShowcaseAudio: 1

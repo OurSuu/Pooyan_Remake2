@@ -88,6 +88,11 @@ public class BalloonHitEffect : MonoBehaviour
     /// </summary>
     public void InitAndPlay(Color balloonColor)
     {
+        InitAndPlay(balloonColor, 1f, null, false);
+    }
+
+    public void InitAndPlay(Color balloonColor, float scaleMultiplier, Transform ringParent, bool maskInsideBooth)
+    {
         // 1. ปรับสีสะเก็ดเศษยางลูกโป่งให้ตรงกับสีลูกโป่ง (มีเฉดเข้ม-อ่อนนิดๆ ให้ดูมีมิติ)
         if (rubberFlecks != null)
         {
@@ -116,14 +121,19 @@ public class BalloonHitEffect : MonoBehaviour
         CartoonFXHelper.SpawnRing(
             transform.position,
             hitRingCol,
-            new Vector3(0.32f, 0.32f, 1f),
-            new Vector3(1.55f, 1.55f, 1f),
+            new Vector3(0.32f, 0.32f, 1f) * scaleMultiplier,
+            new Vector3(1.55f, 1.55f, 1f) * scaleMultiplier,
             duration: 0.18f,
-            sortingOrder: 13,
-            overrideMat: hitRingMaterial);
+            sortingOrder: 14,
+            overrideMat: hitRingMaterial,
+            parentContainer: ringParent,
+            maskInsideBooth: maskInsideBooth);
 
         CancelInvoke(nameof(ReturnToPool));
-        Invoke(nameof(ReturnToPool), autoDestroyDelay);
+        if (ringParent == null)
+            Invoke(nameof(ReturnToPool), autoDestroyDelay);
+        else
+            Destroy(gameObject, autoDestroyDelay);
     }
 
     private void ReturnToPool()

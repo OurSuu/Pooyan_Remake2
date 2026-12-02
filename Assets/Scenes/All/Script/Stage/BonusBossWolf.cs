@@ -27,8 +27,29 @@ public class BonusBossWolf : MonoBehaviour
     private bool isThrowing = false;
     private bool isPatrolling = true;
 
+    [HideInInspector] public bool isShowcaseMode = false;
+    [HideInInspector] public float showcaseScale = 1f;
+    [HideInInspector] public float showcaseMinWorldX = -4.8f;
+    [HideInInspector] public float showcaseMaxWorldX = 1.2f;
+
     public bool IsThrowing => isThrowing;
-    public Vector3 DropPosition => transform.position + new Vector3(walkDirection * 0.4f, -0.2f, 0f);
+    public Vector3 DropPosition => transform.position + new Vector3(walkDirection * 0.4f * showcaseScale, -0.2f * showcaseScale, 0f);
+
+    public void ConfigureForShowcaseBooth(float scale, Transform stageRoot)
+    {
+        isShowcaseMode = true;
+        showcaseScale = scale;
+        isPatrolling = true;
+        walkSpeed *= scale;
+        if (stageRoot != null)
+        {
+            showcaseMinWorldX = stageRoot.TransformPoint(new Vector3(walkMinX, 0f, 0f)).x;
+            showcaseMaxWorldX = stageRoot.TransformPoint(new Vector3(walkMaxX, 0f, 0f)).x;
+            float topWorldY = stageRoot.TransformPoint(new Vector3(0f, topY, 0f)).y;
+            transform.position = new Vector3((showcaseMinWorldX + showcaseMaxWorldX) * 0.5f, topWorldY, 0f);
+        }
+        SetRunAnimation(true);
+    }
 
     private void Awake()
     {
@@ -41,6 +62,7 @@ public class BonusBossWolf : MonoBehaviour
 
     private void Start()
     {
+        if (isShowcaseMode) return;
         transform.position = new Vector3((walkMinX + walkMaxX) * 0.5f, topY, 0f);
         SetRunAnimation(true);
     }
@@ -49,17 +71,20 @@ public class BonusBossWolf : MonoBehaviour
     {
         if (!isPatrolling) return;
 
+        float minX = isShowcaseMode ? showcaseMinWorldX : walkMinX;
+        float maxX = isShowcaseMode ? showcaseMaxWorldX : walkMaxX;
+
         // วิ่งไป-กลับ ซ้ายขวาบนยอดไม้
         transform.position += Vector3.right * (walkDirection * walkSpeed * Time.deltaTime);
 
         // ชนขอบขวา -> หันกลับไปซ้าย
-        if (transform.position.x >= walkMaxX)
+        if (transform.position.x >= maxX)
         {
             walkDirection = -1;
             UpdateFacing();
         }
         // ชนขอบซ้าย -> หันกลับไปขวา
-        else if (transform.position.x <= walkMinX)
+        else if (transform.position.x <= minX)
         {
             walkDirection = 1;
             UpdateFacing();

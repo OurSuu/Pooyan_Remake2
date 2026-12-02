@@ -21,6 +21,10 @@ public class BoulderSystem : MonoBehaviour
 
     public int WolvesOnCliff => wolvesOnCliff.Count; 
     public int WolfThreshold => GameConstants.BoulderWolfThreshold; // จำนวนตัวสูงสุดก่อนหินถล่ม
+    public bool IsBoulderFalling => boulderFalling;
+    public Vector3 CliffRefWorldPosition => (cliffWolfSlots != null && cliffWolfSlots.Length > 0 && cliffWolfSlots[cliffWolfSlots.Length - 1] != null)
+        ? cliffWolfSlots[cliffWolfSlots.Length - 1].position
+        : (boulder != null ? boulder.position : transform.position);
 
     public event System.Action<int, int> OnCliffCountChanged; // ส่งอีเวนต์บอกคนอื่นเรื่องจำนวนหมา
 
@@ -28,7 +32,29 @@ public class BoulderSystem : MonoBehaviour
     private Vector3 boulderOffset; 
     private float slotSpacing = 0.8f; // ระยะห่างระหว่างจุดยืนของหมาป่าแต่ละตัว
     private const float FirstWolfPushDistance = 0.35f; // หมาป่าตัวแรกมาถึงจะขยับหินได้นิดเดียว เพราะหินหนักมาก
-    private float moveSpeed = 2f; 
+    private float moveSpeed = 2f;
+
+    [SerializeField, HideInInspector] private bool isShowcaseMode = false;
+    [SerializeField, HideInInspector] private float showcaseScale = 1f;
+    [SerializeField, HideInInspector] private Transform showcasePlayerTarget;
+    [SerializeField, HideInInspector] private float showcaseGroundWorldY = -2.0f;
+    [HideInInspector] public bool emitShowcaseAudio = true;
+
+    public void ConfigureForShowcaseBooth(float scale, Transform playerTarget, bool audioEnabled, float groundWorldY = float.NaN)
+    {
+        isShowcaseMode = true;
+        showcaseScale = scale;
+        showcasePlayerTarget = playerTarget;
+        if (!float.IsNaN(groundWorldY))
+            showcaseGroundWorldY = groundWorldY;
+        emitShowcaseAudio = audioEnabled;
+        if (boulder != null) boulder.gameObject.SetActive(true);
+    }
+
+    public void SetShowcaseAudioEnabled(bool enabled)
+    {
+        emitShowcaseAudio = enabled;
+    } 
 
     private void Awake()
     {
@@ -36,19 +62,36 @@ public class BoulderSystem : MonoBehaviour
         if (boulder != null)
         {
             initialBoulderPos = boulder.position;
+            Transform lastValidSlot = null;
+            Transform firstValidSlot = null;
             if (cliffWolfSlots != null && cliffWolfSlots.Length > 0)
             {
-                // หาระยะห่างของหินไว้ จะได้ดันหินเนียนๆ
-                boulderOffset = initialBoulderPos - cliffWolfSlots[cliffWolfSlots.Length - 1].position;
-                if (cliffWolfSlots.Length >= 2 && cliffWolfSlots[0] != null && cliffWolfSlots[1] != null)
+                for (int i = 0; i < cliffWolfSlots.Length; i++)
                 {
-                    float diff = Mathf.Abs(cliffWolfSlots[0].position.x - cliffWolfSlots[1].position.x);
-                    if (diff > 0.1f) slotSpacing = diff;
+                    if (cliffWolfSlots[i] == null) continue;
+                    if (firstValidSlot == null) firstValidSlot = cliffWolfSlots[i];
+                    lastValidSlot = cliffWolfSlots[i];
+                }
+            }
+
+            if (lastValidSlot != null)
+            {
+                // หาระยะห่างของหินไว้ จะได้ดันหินเนียนๆ
+                boulderOffset = initialBoulderPos - lastValidSlot.position;
+                if (firstValidSlot != null && lastValidSlot != firstValidSlot)
+                {
+                    float diff = Mathf.Abs(firstValidSlot.position.x - lastValidSlot.position.x) / Mathf.Max(1, cliffWolfSlots.Length - 1);
+                    slotSpacing = diff > 0.02f ? diff : 0.8f * showcaseScale;
+                }
+                else
+                {
+                    slotSpacing = 0.8f * showcaseScale;
                 }
             }
             else
             {
-                boulderOffset = new Vector3(1.14f, 0.36f, 0f);
+                boulderOffset = new Vector3(1.14f, 0.36f, 0f) * showcaseScale;
+                slotSpacing = 0.8f * showcaseScale;
             }
 
             // เริ่มต้นให้หินวางถอยไปทางซ้ายเล็กน้อย พอหมาป่าตัวแรกวิ่งมาถึงจะได้ออกแรงดันขยับไปได้นิดนึงสมจริง
@@ -85,18 +128,20 @@ public class BoulderSystem : MonoBehaviour
         // เปิดใช้ก้อนหินเฉพาะในด่านหน้าผา (และต้องไม่ใช่ช่วงด่านโบนัส)
         if (boulder != null)
         {
-            bool isStage2 = GameManager.Instance != null && !GameManager.Instance.IsOddStage && !GameManager.Instance.IsBonus;
+            bool isStage2 = isShowcaseMode || (GameManager.Instance != null && !GameManager.Instance.IsOddStage && !GameManager.Instance.IsBonus);
             boulder.gameObject.SetActive(isStage2);
         }
     }
 
     private Vector3 GetTargetBoulderPosition(int totalPushingWolves)
     {
+        float firstPushDist = FirstWolfPushDistance * showcaseScale;
+        float finalPush = 0.30f * showcaseScale;
         int maxSlots = (cliffWolfSlots != null && cliffWolfSlots.Length > 0) ? cliffWolfSlots.Length : 5;
         if (totalPushingWolves <= 0)
         {
             // ตอนยังไม่มีหมาป่ามาถึงหิน หินจะวางอยู่ก่อนจุดดันของตัวที่ 1 เล็กน้อย (FirstWolfPushDistance)
-            return GetCliffSlotPosition(maxSlots - 1) + boulderOffset - new Vector3(FirstWolfPushDistance, 0f, 0f);
+            return GetCliffSlotPosition(maxSlots - 1) + boulderOffset - new Vector3(firstPushDist, 0f, 0f);
         }
 
         int frontSlotIndex = maxSlots - Mathf.Max(1, totalPushingWolves);
@@ -105,7 +150,7 @@ public class BoulderSystem : MonoBehaviour
         if (totalPushingWolves >= WolfThreshold)
         {
             // หมาป่าตัวที่ 6 ดันหินก้าวสุดท้ายพ้นขอบผาแล้วร่วงลงมา
-            target += new Vector3(0.30f, 0f, 0f);
+            target += new Vector3(finalPush, 0f, 0f);
         }
         return target;
     }
@@ -118,10 +163,10 @@ public class BoulderSystem : MonoBehaviour
         Vector3 targetBoulderPos = GetTargetBoulderPosition(totalPushing);
 
         // ขยับหินเฉพาะเมื่อมีหมาป่าวิ่งมาถึงจุดและช่วยกันออกแรงดันแล้วเท่านั้น!
-        boulder.position = Vector3.MoveTowards(boulder.position, targetBoulderPos, moveSpeed * Time.deltaTime);
+        boulder.position = Vector3.MoveTowards(boulder.position, targetBoulderPos, moveSpeed * showcaseScale * Time.deltaTime);
 
         // ถ้าหมาป่ามาช่วยดันครบจำนวนแล้ว รอให้ดันหินเลื่อนไปถึงขอบผาเสร็จก่อนแล้วค่อยร่วงถล่มลงมา
-        if (pendingBoulderDrop && Mathf.Abs(boulder.position.x - targetBoulderPos.x) <= 0.03f)
+        if (pendingBoulderDrop && Mathf.Abs(boulder.position.x - targetBoulderPos.x) <= 0.03f * showcaseScale)
         {
             pendingBoulderDrop = false;
             TriggerBoulder();
@@ -157,7 +202,8 @@ public class BoulderSystem : MonoBehaviour
             int total = wolvesOnCliff.Count + virtualWolvesOnCliff;
             OnCliffCountChanged?.Invoke(total, WolfThreshold);
 
-            AudioManager.Instance?.PlayBoulderPush(); // เสียงหมาป่าช่วยกันออกแรงดันหินขยับ!
+            if (emitShowcaseAudio)
+                AudioManager.Instance?.PlayBoulderPush(); // เสียงหมาป่าช่วยกันออกแรงดันหินขยับ!
 
             // ถ้าหมาป่ามาช่วยครบจำนวนแล้ว ให้ดันหินไปจนสุดขอบผาแล้วถล่มลงมา!
             if (total >= WolfThreshold)
@@ -170,7 +216,8 @@ public class BoulderSystem : MonoBehaviour
     private void TriggerBoulder()
     {
         boulderFalling = true; // ล็อคไว้ว่าหินกำลังหล่น
-        AudioManager.Instance?.PlayBoulderFall(); // เสียงหินถล่มต้องมา
+        if (emitShowcaseAudio)
+            AudioManager.Instance?.PlayBoulderFall(); // เสียงหินถล่มต้องมา
         StartCoroutine(DropBoulderRoutine());
     }
 
@@ -211,7 +258,7 @@ public class BoulderSystem : MonoBehaviour
         if (totalPushing <= 0 && appIdx == 0)
         {
             // หมาป่าตัวแรกสุด: วิ่งไปแตะหลังก้อนหินที่จุดเริ่มต้นก่อน แล้วค่อยออกแรงดันขยับนิดนึง
-            return backSlotPos - new Vector3(FirstWolfPushDistance, 0f, 0f);
+            return backSlotPos - new Vector3(FirstWolfPushDistance * showcaseScale, 0f, 0f);
         }
 
         // หมาป่าตัวที่ 2 เป็นต้นไป: วิ่งไปให้ถึงจุดต่อท้ายเพื่อนตัวสุดท้ายที่ยืนรออยู่ก่อน พอถึงปุ๊บค่อยช่วยกันดันหิน!
@@ -233,21 +280,25 @@ public class BoulderSystem : MonoBehaviour
         boulder.gameObject.SetActive(true);
         Vector3 startPos = boulder.position;
         
-        var player = PlayerController.Instance != null ? PlayerController.Instance : FindAnyObjectByType<PlayerController>();
-        Vector3 targetPos = startPos + Vector3.down * 10f;
+        var player = isShowcaseMode ? null : (PlayerController.Instance != null ? PlayerController.Instance : FindAnyObjectByType<PlayerController>());
+        Vector3 targetPos = startPos + Vector3.down * (10f * showcaseScale);
         
-        if (player != null)
+        if (isShowcaseMode && showcasePlayerTarget != null)
+        {
+            targetPos = showcasePlayerTarget.position + Vector3.down * (0.8f * showcaseScale);
+        }
+        else if (player != null)
         {
             // ให้มันตกทะลุตัวหมูไปหน่อย
             targetPos = player.transform.position + Vector3.down * 2f; 
         }
 
         float elapsed = 0f;
-        float duration = 1.5f;
+        float duration = 1.35f;
         
         // จุดสูงสุดตอนหินเด้งนิดนึงก่อนตก
         Vector3 midPoint = (startPos + targetPos) / 2f;
-        midPoint.y = startPos.y + 1.5f;
+        midPoint.y = startPos.y + (1.5f * showcaseScale);
 
         // อนิเมชันร่วงแบบโค้งๆ
         while (elapsed < duration)
@@ -261,15 +312,23 @@ public class BoulderSystem : MonoBehaviour
             yield return null;
         }
 
-        AudioManager.Instance?.PlayBoulderHit(); // เสียงหินยักษ์ตกกระแทกกระเช้าแม่หมู!
+        if (emitShowcaseAudio)
+            AudioManager.Instance?.PlayBoulderHit(); // เสียงหินยักษ์ตกกระแทกกระเช้าแม่หมู!
 
-        if (player != null && !player.IsInvincible)
+        if (!isShowcaseMode && player != null && !player.IsInvincible)
         {
             player.SetDiedFromBoulder(true); // เซ็ตสถานะให้ตายเพราะหิน
             player.TakeDamage(); // เรียบร้อย ตายชัวร์
         }
         else
         {
+            if (isShowcaseMode && showcasePlayerTarget != null)
+            {
+                var pc = showcasePlayerTarget.GetComponent<PlayerController>();
+                if (pc != null)
+                    pc.TriggerShowcaseFallAndRespawn(showcaseScale, showcaseGroundWorldY, 1.0f, emitShowcaseAudio);
+            }
+
             var pendingApproaching = new List<Wolf>(approachingWolves);
             for (int i = wolvesOnCliff.Count - 1; i >= 0; i--)
             {
@@ -299,7 +358,7 @@ public class BoulderSystem : MonoBehaviour
         
         if (boulder != null)
         {
-            bool isStage2 = GameManager.Instance != null && !GameManager.Instance.IsOddStage && !GameManager.Instance.IsBonus;
+            bool isStage2 = isShowcaseMode || (GameManager.Instance != null && !GameManager.Instance.IsOddStage && !GameManager.Instance.IsBonus);
             boulder.gameObject.SetActive(isStage2);
             boulder.position = GetTargetBoulderPosition(virtualWolvesOnCliff);
         }

@@ -65,6 +65,16 @@ public class PlayerController : MonoBehaviour
     public bool IsInvincible => cheatInvincibleActive;
     public float MinY => minY;
     public float MaxY => maxY;
+    public float MoveSpeed => moveSpeed;
+    public float ShootSpriteTime => shootSpriteTime;
+    public string ShootAnimName => shootAnimName;
+    public string IdleAnimName => idleAnimName;
+    public SpriteRenderer MamaPigRenderer => mamaPigRenderer;
+    public GameObject MeatPrefab => meatPrefab;
+    public Transform MeatSpawnPoint => meatSpawnPoint;
+    public GameObject HeldMeatVisual => heldMeatVisual;
+
+    [HideInInspector] public bool emitShowcaseAudio = true;
     
     // เช็คว่าแม่หมูอยู่บนสุดหรือยัง (ใช้ระยะเผื่ออย่างน้อย 0.20 หน่วยเพื่อให้หยิบเนื้อได้ลื่นไหล)
     public bool IsAtTop => Mathf.Abs(transform.position.y - maxY) <= Mathf.Max(0.20f, topPickupThreshold);
@@ -643,7 +653,95 @@ public class PlayerController : MonoBehaviour
     // โดนก้อนหินหรือโปรเจกไทล์ศัตรูปาใส่
     public void OnProjectileHit()
     {
-        AudioManager.Instance?.PlayRockHit(); // เสียงหินกระทบกระเช้า ปั้ก!
+        if (emitShowcaseAudio)
+            AudioManager.Instance?.PlayRockHit(); // เสียงหินกระทบกระเช้า ปั้ก!
+    }
+
+    /// <summary>
+    /// โหมด Showcase: แม่หมูโดนโจมตีร่วงกระเช้าเด้งไปข้างหน้าเหมือนเกมจริง แล้วเกิดใหม่ในกระเช้าอัตโนมัติ
+    /// </summary>
+    public void TriggerShowcaseFallAndRespawn(float scale, float groundWorldY, float respawnDelay, bool audioEnabled)
+    {
+        if (State == PlayerState.Dead) return;
+
+        emitShowcaseAudio = audioEnabled;
+        State = PlayerState.Dead;
+        if (emitShowcaseAudio)
+            AudioManager.Instance?.PlayPlayerFall();
+
+        if (shootSpriteRoutine != null)
+        {
+            StopCoroutine(shootSpriteRoutine);
+            shootSpriteRoutine = null;
+        }
+
+        CacheMamaPigReference();
+        if (arrowShooter != null) arrowShooter.SetCanShoot(false);
+        if (heldMeatVisual != null) heldMeatVisual.SetActive(false);
+
+        if (mamaPigRenderer != null)
+            mamaPigRenderer.sortingOrder = 15;
+
+        if (animator == null)
+            FindAnimator();
+
+        if (animator != null)
+        {
+            animator.enabled = true;
+            animator.speed = 1f;
+            animator.Play(deadAnimName, -1, 0f);
+            animator.Update(0f);
+        }
+
+        StartCoroutine(ShowcaseDeathBounceAndRespawnRoutine(scale, groundWorldY, respawnDelay));
+    }
+
+    private System.Collections.IEnumerator ShowcaseDeathBounceAndRespawnRoutine(float scale, float groundWorldY, float respawnDelay)
+    {
+        Transform pigTransform = mamaPigRenderer != null ? mamaPigRenderer.transform : transform;
+        float t = 0f;
+        Vector3 startPos = pigTransform.position;
+
+        float velocityX = -2.5f * scale;
+        float velocityY = 3.0f * scale;
+        float gravity = 15f * scale;
+
+        while (State == PlayerState.Dead)
+        {
+            t += Time.deltaTime;
+            if (animator != null && animator.enabled)
+            {
+                var stateInfo = animator.GetCurrentAnimatorStateInfo(0);
+                if (!stateInfo.IsName(deadAnimName))
+                    animator.Play(deadAnimName, -1, 0f);
+            }
+
+            float newX = startPos.x + (velocityX * t);
+            float newY = startPos.y + (velocityY * t) - (0.5f * gravity * t * t);
+            if (newY <= groundWorldY)
+            {
+                pigTransform.position = new Vector3(newX, groundWorldY, startPos.z);
+                break;
+            }
+
+            pigTransform.position = new Vector3(newX, newY, startPos.z);
+            yield return null;
+            if (t > 2.2f) break;
+        }
+
+        yield return new WaitForSeconds(Mathf.Max(0.4f, respawnDelay));
+
+        State = PlayerState.Normal;
+        if (mamaPigRenderer != null && hasSavedMamaPigPos)
+        {
+            mamaPigRenderer.transform.localPosition = initialMamaPigLocalPos;
+            mamaPigRenderer.transform.localRotation = Quaternion.identity;
+            mamaPigRenderer.sortingOrder = initialMamaPigSortingOrder;
+        }
+        if (animator != null)
+            animator.Play(idleAnimName, -1, 0f);
+        if (arrowShooter != null)
+            arrowShooter.SetCanShoot(true);
     }
 }
 

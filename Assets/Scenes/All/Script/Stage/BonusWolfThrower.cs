@@ -20,8 +20,10 @@ public class BonusWolfThrower : MonoBehaviour
     private bool isThrowing = false;
     private Coroutine throwRoutine;
 
+    [HideInInspector] public float showcaseScale = 1f;
+
     public bool IsThrowing => isThrowing;
-    public Vector3 ThrowPosition => transform.position + throwOffset;
+    public Vector3 ThrowPosition => transform.position + throwOffset * showcaseScale;
 
     private void Awake()
     {

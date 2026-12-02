@@ -50,7 +50,9 @@ public static class CartoonFXHelper
             int sortingOrder,
             float spinSpeed,
             Vector3 moveVelocity,
-            bool isFlashPop)
+            bool isFlashPop,
+            Transform parentContainer = null,
+            bool maskInsideBooth = false)
         {
             CacheRenderer();
             this.startScale = startScale;
@@ -63,6 +65,7 @@ public static class CartoonFXHelper
             this.moveVelocity = moveVelocity;
             this.isFlashPop = isFlashPop;
 
+            transform.SetParent(parentContainer, false);
             transform.SetPositionAndRotation(position, Quaternion.Euler(0f, 0f, angleDeg));
             transform.localScale = startScale;
 
@@ -72,6 +75,7 @@ public static class CartoonFXHelper
                 sr.sharedMaterial = material;
                 sr.color = startColor;
                 sr.sortingOrder = sortingOrder;
+                sr.maskInteraction = maskInsideBooth ? SpriteMaskInteraction.VisibleInsideMask : SpriteMaskInteraction.None;
                 sr.enabled = true;
             }
 
@@ -377,6 +381,7 @@ public static class CartoonFXHelper
     private static void ReturnToPool(CartoonFXElement elem)
     {
         if (elem == null) return;
+        elem.transform.SetParent(null, false);
         if (SceneManager.GetActiveScene().handle != poolSceneHandle) return;
         pool.Enqueue(elem);
     }
@@ -388,7 +393,9 @@ public static class CartoonFXHelper
         Vector3 endScale,
         float duration = 0.22f,
         int sortingOrder = 14,
-        Material overrideMat = null)
+        Material overrideMat = null,
+        Transform parentContainer = null,
+        bool maskInsideBooth = false)
     {
         Material mat = GetSharedRingMaterial(overrideMat);
         if (mat == null) return;
@@ -409,7 +416,9 @@ public static class CartoonFXHelper
             sortingOrder,
             0f,
             Vector3.zero,
-            isFlashPop: false);
+            isFlashPop: false,
+            parentContainer: parentContainer,
+            maskInsideBooth: maskInsideBooth);
     }
 
     public static void SpawnFlashStar(
@@ -421,7 +430,9 @@ public static class CartoonFXHelper
         float angleDeg = 0f,
         float spinSpeed = 120f,
         int sortingOrder = 15,
-        Material overrideMat = null)
+        Material overrideMat = null,
+        Transform parentContainer = null,
+        bool maskInsideBooth = false)
     {
         Material mat = GetSharedSparkleMaterial(overrideMat);
         if (mat == null) return;
@@ -442,7 +453,9 @@ public static class CartoonFXHelper
             sortingOrder,
             spinSpeed,
             Vector3.zero,
-            isFlashPop: true);
+            isFlashPop: true,
+            parentContainer: parentContainer,
+            maskInsideBooth: maskInsideBooth);
     }
 
     public static void SpawnStreaks(
@@ -457,7 +470,10 @@ public static class CartoonFXHelper
         int sortingOrder = 15,
         Material overrideMat = null,
         float baseAngleDeg = 0f,
-        float spreadDeg = 360f)
+        float spreadDeg = 360f,
+        Transform parentContainer = null,
+        bool maskInsideBooth = false,
+        float scaleMultiplier = 1f)
     {
         Material mat = GetSharedSparkleMaterial(overrideMat);
         if (mat == null || count <= 0) return;
@@ -475,26 +491,34 @@ public static class CartoonFXHelper
                 : baseAngleDeg + Random.Range(-spreadDeg * 0.5f, spreadDeg * 0.5f);
             float rad = deg * Mathf.Deg2Rad;
             Vector3 dir = new Vector3(Mathf.Cos(rad), Mathf.Sin(rad), 0f);
-            float spd = Random.Range(minSpeed, maxSpeed);
+            float spd = Random.Range(minSpeed, maxSpeed) * scaleMultiplier;
 
             RentElement().Play(
                 quad,
                 mat,
-                position + dir * 0.08f,
+                position + dir * (0.08f * scaleMultiplier),
                 deg,
-                new Vector3(length, width, 1f),
-                new Vector3(length * 0.35f, width * 0.25f, 1f),
+                new Vector3(length * scaleMultiplier, width * scaleMultiplier, 1f),
+                new Vector3(length * 0.35f * scaleMultiplier, width * 0.25f * scaleMultiplier, 1f),
                 color,
                 endCol,
                 duration,
                 sortingOrder,
                 0f,
                 dir * spd,
-                isFlashPop: false);
+                isFlashPop: false,
+                parentContainer: parentContainer,
+                maskInsideBooth: maskInsideBooth);
         }
     }
 
-    public static void SpawnShieldParry(Vector3 position, Material parryRingMat = null, Material sparkleMat = null)
+    public static void SpawnShieldParry(
+        Vector3 position,
+        Material parryRingMat = null,
+        Material sparkleMat = null,
+        float scaleMultiplier = 1f,
+        Transform parentContainer = null,
+        bool maskInsideBooth = false)
     {
         Color parryGold = new Color(1f, 0.9f, 0.38f, 1f);
         Color flashWhite = new Color(1f, 0.98f, 0.88f, 1f);
@@ -502,18 +526,26 @@ public static class CartoonFXHelper
         SpawnRing(
             position,
             parryGold,
-            new Vector3(0.28f, 0.28f, 1f),
-            new Vector3(1.55f, 1.55f, 1f),
+            new Vector3(0.28f, 0.28f, 1f) * scaleMultiplier,
+            new Vector3(1.55f, 1.55f, 1f) * scaleMultiplier,
             duration: 0.19f,
             sortingOrder: 16,
-            overrideMat: parryRingMat);
+            overrideMat: parryRingMat,
+            parentContainer: parentContainer,
+            maskInsideBooth: maskInsideBooth);
 
-        SpawnFlashStar(position, flashWhite, 0.25f, 1.25f, 0.14f, angleDeg: 18f, spinSpeed: 180f, sortingOrder: 17, overrideMat: sparkleMat);
-        SpawnFlashStar(position, parryGold, 0.2f, 1.0f, 0.16f, angleDeg: 63f, spinSpeed: -140f, sortingOrder: 16, overrideMat: sparkleMat);
-        SpawnStreaks(position, parryGold, count: 6, minSpeed: 4.5f, maxSpeed: 8.5f, width: 0.18f, length: 0.65f, duration: 0.18f, sortingOrder: 17, overrideMat: sparkleMat);
+        SpawnFlashStar(position, flashWhite, 0.25f * scaleMultiplier, 1.25f * scaleMultiplier, 0.14f, angleDeg: 18f, spinSpeed: 180f, sortingOrder: 17, overrideMat: sparkleMat, parentContainer: parentContainer, maskInsideBooth: maskInsideBooth);
+        SpawnFlashStar(position, parryGold, 0.2f * scaleMultiplier, 1.0f * scaleMultiplier, 0.16f, angleDeg: 63f, spinSpeed: -140f, sortingOrder: 16, overrideMat: sparkleMat, parentContainer: parentContainer, maskInsideBooth: maskInsideBooth);
+        SpawnStreaks(position, parryGold, count: 6, minSpeed: 4.5f, maxSpeed: 8.5f, width: 0.18f, length: 0.65f, duration: 0.18f, sortingOrder: 17, overrideMat: sparkleMat, parentContainer: parentContainer, maskInsideBooth: maskInsideBooth, scaleMultiplier: scaleMultiplier);
     }
 
-    public static void SpawnMuzzleGust(Vector3 position, float shootDirection, Color? tintColor = null)
+    public static void SpawnMuzzleGust(
+        Vector3 position,
+        float shootDirection,
+        Color? tintColor = null,
+        float scaleMultiplier = 1f,
+        Transform parentContainer = null,
+        bool maskInsideBooth = false)
     {
         Color baseTint = tintColor ?? new Color(0.88f, 0.78f, 0.52f, 0.72f);
         // Clamp luminance below post-processing Bloom threshold so shots fit 2D painted cartoon style cleanly
@@ -536,17 +568,19 @@ public static class CartoonFXHelper
             RentElement().Play(
                 GetQuadSprite(),
                 puffMat,
-                position + new Vector3(sign * 0.14f, 0f, 0f),
+                position + new Vector3(sign * 0.14f * scaleMultiplier, 0f, 0f),
                 0f,
-                new Vector3(0.16f, 0.26f, 1f),
-                new Vector3(0.36f, 0.56f, 1f),
+                new Vector3(0.16f, 0.26f, 1f) * scaleMultiplier,
+                new Vector3(0.36f, 0.56f, 1f) * scaleMultiplier,
                 puffCol,
                 endCol,
                 duration: 0.11f,
                 sortingOrder: 14,
                 spinSpeed: 0f,
-                moveVelocity: new Vector3(sign * 2.4f, 0f, 0f),
-                isFlashPop: false);
+                moveVelocity: new Vector3(sign * 2.4f * scaleMultiplier, 0f, 0f),
+                isFlashPop: false,
+                parentContainer: parentContainer,
+                maskInsideBooth: maskInsideBooth);
         }
 
         Material wispMat = GetSharedWindWispMaterial();
@@ -567,7 +601,10 @@ public static class CartoonFXHelper
                 sortingOrder: 14,
                 overrideMat: wispMat,
                 baseAngleDeg: baseDeg,
-                spreadDeg: 44f);
+                spreadDeg: 44f,
+                parentContainer: parentContainer,
+                maskInsideBooth: maskInsideBooth,
+                scaleMultiplier: scaleMultiplier);
         }
     }
 

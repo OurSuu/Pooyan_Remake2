@@ -28,6 +28,50 @@ public class BonusFruit : MonoBehaviour
     private bool isHit = false;
     private Color currentColor;
 
+    [HideInInspector] public bool isShowcaseMode = false;
+    [HideInInspector] public float showcaseScale = 1f;
+    [HideInInspector] public float showcaseMinWorldX = -10f;
+    [HideInInspector] public float showcaseMaxWorldX = 10f;
+    [HideInInspector] public float showcaseDestroyWorldY = -5.5f;
+    [HideInInspector] public bool emitShowcaseAudio = false;
+    [HideInInspector] public System.Action<BonusFruitType, Vector3> onShowcaseHit;
+    [HideInInspector] public System.Action onShowcaseMissed;
+
+    public void ConfigureForShowcaseBooth(
+        float scale,
+        float minWorldX,
+        float maxWorldX,
+        float destroyWorldY,
+        bool audioEnabled,
+        System.Action<BonusFruitType, Vector3> onHit = null,
+        System.Action onMissed = null)
+    {
+        isShowcaseMode = true;
+        showcaseScale = scale;
+        showcaseMinWorldX = minWorldX;
+        showcaseMaxWorldX = maxWorldX;
+        showcaseDestroyWorldY = destroyWorldY;
+        emitShowcaseAudio = audioEnabled;
+        onShowcaseHit = onHit;
+        onShowcaseMissed = onMissed;
+
+        velocity *= scale;
+        gravity *= scale;
+        transform.localScale = transform.localScale * scale;
+
+        foreach (var sr in GetComponentsInChildren<SpriteRenderer>(true))
+        {
+            if (sr != null) sr.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
+        }
+        foreach (var ps in GetComponentsInChildren<ParticleSystem>(true))
+        {
+            var m = ps.main;
+            m.scalingMode = ParticleSystemScalingMode.Hierarchy;
+            var psr = ps.GetComponent<ParticleSystemRenderer>();
+            if (psr != null) psr.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
+        }
+    }
+
     public BonusFruitType FruitType => fruitType;
 
     public void Initialize(BonusFruitType type, Vector2? initialVelocity = null, bool isArc = true)
@@ -137,12 +181,18 @@ public class BonusFruit : MonoBehaviour
         }
 
         // ตกจอ หรือเลยขอบไปแล้วให้ทำลายทิ้ง
-        if (transform.position.y < -5.5f || transform.position.x > 10f || transform.position.x < -10f)
+        float minX = isShowcaseMode ? showcaseMinWorldX : -10f;
+        float maxX = isShowcaseMode ? showcaseMaxWorldX : 10f;
+        float minY = isShowcaseMode ? showcaseDestroyWorldY : -5.5f;
+        if (transform.position.y < minY || transform.position.x > maxX || transform.position.x < minX)
         {
             // ถ้าตกร่วงพ้นขอบล่างโดยไม่โดนยิง -> Chain หลุด!
-            if (!isHit && transform.position.y < -5.5f)
+            if (!isHit && transform.position.y < minY)
             {
-                FindAnyObjectByType<BonusStageManager>()?.OnBonusFruitMissed();
+                if (isShowcaseMode)
+                    onShowcaseMissed?.Invoke();
+                else
+                    FindAnyObjectByType<BonusStageManager>()?.OnBonusFruitMissed();
             }
 
             Destroy(gameObject);
@@ -165,10 +215,18 @@ public class BonusFruit : MonoBehaviour
         if (isHit) return;
         isHit = true;
 
-        // แจ้ง BonusStageManager เพื่อคำนวณคะแนน Chain Combo แบบ Famicom หรือคะแนนผลไม้ปกติ
-        FindAnyObjectByType<BonusStageManager>()?.OnBonusFruitHit(fruitType, transform.position);
-
-        AudioManager.Instance?.PlayFruitHit();
+        if (isShowcaseMode)
+        {
+            onShowcaseHit?.Invoke(fruitType, transform.position);
+            if (emitShowcaseAudio)
+                AudioManager.Instance?.PlayFruitHit();
+        }
+        else
+        {
+            // แจ้ง BonusStageManager เพื่อคำนวณคะแนน Chain Combo แบบ Famicom หรือคะแนนผลไม้ปกติ
+            FindAnyObjectByType<BonusStageManager>()?.OnBonusFruitHit(fruitType, transform.position);
+            AudioManager.Instance?.PlayFruitHit();
+        }
 
         // เสกเอฟเฟกต์แตกกระจายเป็นละอองดาว (FruitPopFX) สีเดียวกับผลไม้
         SpawnPopFX();
@@ -190,7 +248,19 @@ public class BonusFruit : MonoBehaviour
     {
         if (popFXPrefab != null)
         {
-            var pop = Instantiate(popFXPrefab, transform.position, Quaternion.identity);
+            Transform parentContainer = isShowcaseMode ? transform.parent : null;
+            var pop = Instantiate(popFXPrefab, transform.position, Quaternion.identity, parentContainer);
+            if (isShowcaseMode)
+            {
+                pop.transform.localScale = pop.transform.localScale * showcaseScale;
+                foreach (var p in pop.GetComponentsInChildren<ParticleSystem>(true))
+                {
+                    var pm = p.main;
+                    pm.scalingMode = ParticleSystemScalingMode.Hierarchy;
+                    var psr = p.GetComponent<ParticleSystemRenderer>();
+                    if (psr != null) psr.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
+                }
+            }
             var ps = pop.GetComponent<ParticleSystem>();
             if (ps != null)
             {

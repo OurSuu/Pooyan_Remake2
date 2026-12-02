@@ -19,7 +19,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &2412865442733405823
 Transform:
   m_ObjectHideFlags: 0
@@ -183,6 +183,7 @@ MonoBehaviour:
   groundStopY: -3.45
   destroyY: -6
   destroyX: -11
+  emitShowcaseAudio: 1
 --- !u!1 &3576195819242537945
 GameObject:
   m_ObjectHideFlags: 0
@@ -365,3 +366,4 @@ MonoBehaviour:
   groundStopY: -3.45
   destroyY: -6
   destroyX: -11
+  emitShowcaseAudio: 1

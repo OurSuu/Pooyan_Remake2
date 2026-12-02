@@ -91,6 +91,11 @@ public class BalloonPopEffect : MonoBehaviour
     /// </summary>
     public void InitAndPlay(Color balloonColor)
     {
+        InitAndPlay(balloonColor, 1f, null, false);
+    }
+
+    public void InitAndPlay(Color balloonColor, float scaleMultiplier, Transform ringParent, bool maskInsideBooth)
+    {
         Color vibrantColor = balloonColor;
         vibrantColor.a = 1f;
 
@@ -129,25 +134,32 @@ public class BalloonPopEffect : MonoBehaviour
         CartoonFXHelper.SpawnFlashStar(
             transform.position,
             Color.Lerp(vibrantColor, Color.white, 0.72f),
-            0.35f,
-            1.95f,
+            0.35f * scaleMultiplier,
+            1.95f * scaleMultiplier,
             duration: 0.16f,
             angleDeg: 22f,
             spinSpeed: 150f,
-            sortingOrder: 14,
-            overrideMat: sparkleMat);
+            sortingOrder: 15,
+            overrideMat: sparkleMat,
+            parentContainer: ringParent,
+            maskInsideBooth: maskInsideBooth);
 
         CartoonFXHelper.SpawnRing(
             transform.position,
             Color.Lerp(vibrantColor, Color.white, 0.2f),
-            new Vector3(0.45f, 0.45f, 1f),
-            new Vector3(2.45f, 2.45f, 1f),
+            new Vector3(0.45f, 0.45f, 1f) * scaleMultiplier,
+            new Vector3(2.45f, 2.45f, 1f) * scaleMultiplier,
             duration: 0.32f,
-            sortingOrder: 12,
-            overrideMat: ringMat);
+            sortingOrder: 14,
+            overrideMat: ringMat,
+            parentContainer: ringParent,
+            maskInsideBooth: maskInsideBooth);
 
         CancelInvoke(nameof(ReturnToPool));
-        Invoke(nameof(ReturnToPool), autoDestroyDelay);
+        if (ringParent == null)
+            Invoke(nameof(ReturnToPool), autoDestroyDelay);
+        else
+            Destroy(gameObject, autoDestroyDelay);
     }
 
     private void ReturnToPool()

@@ -21,6 +21,9 @@ public class BossWolf : Wolf
     [SerializeField] private float bossWalkSpeedMultiplier = 1.25f;
 
     private float initialWalkSpeed = -1f;
+    public int RemainingShieldHP => remainingShieldHP;
+    public int MaxShieldHP => maxShieldHP;
+    [HideInInspector] public System.Action onShowcaseEscaped;
 
     // ตอนเกิดเรียกฟังก์ชันนี้ ตั้งค่าสเตตัสต่างๆ
     public override void Initialize(LevelConfig config, bool descending, float speed, bool shield, bool rockThrow, float dropX = 0f, float[] lanes = null, int laneIndex = 0, int? overrideBalloonHP = null, BalloonColorType? overrideColorType = null)
@@ -63,8 +66,9 @@ public class BossWolf : Wolf
             remainingShieldHP--;
             float shieldRatio = Mathf.Clamp01((float)remainingShieldHP / Mathf.Max(1, maxShieldHP));
             floatSpeed = baseFloatSpeed * Mathf.Lerp(0.88f, 1f, shieldRatio);
-            AudioManager.Instance?.PlayShieldBlock(); // เสียงติ๊งๆ โดนโล่
-            PlayDeflectAnimation();                   // เล่นท่าปัดป้อง
+            if (emitShowcaseAudio)
+                AudioManager.Instance?.PlayShieldBlock(); // เสียงติ๊งๆ โดนโล่
+            PlayDeflectAnimation(arrowPos, spawnBiteFX: true); // เล่นท่าปัดป้อง
             return false;
         }
 
@@ -106,6 +110,7 @@ public class BossWolf : Wolf
 
     private void TriggerBossDefeatedStageClear()
     {
+        if (isShowcaseFlowMode || isShowcaseStationaryHover) return;
         if (stageClearTriggered) return;
         stageClearTriggered = true;
         StartCoroutine(DelayedStageClearRoutine());
@@ -122,6 +127,12 @@ public class BossWolf : Wolf
     // อันนี้ถ้าบอสรอดไปถึงหน้าผาได้ งานหยาบแน่ๆ (ตามต้นฉบับ NES จะบวกโควตาหมาป่าเพิ่มแล้วบอสมาใหม่)
     protected override void OnReachedCliff()
     {
+        if (isShowcaseFlowMode || isShowcaseStationaryHover)
+        {
+            onShowcaseEscaped?.Invoke();
+            base.OnReachedCliff();
+            return;
+        }
         base.OnReachedCliff();
 
         // ลงโทษถ้าปล่อยบอสหลุด เพิ่มหมาป่าในโควตาให้เหนื่อยเล่น 4-5 ตัว

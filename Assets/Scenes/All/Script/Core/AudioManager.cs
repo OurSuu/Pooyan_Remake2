@@ -207,6 +207,33 @@ public class AudioManager : MonoBehaviour
     private bool isCutsceneFadingOut = false;
     private Coroutine bgmFadeInRoutine;
 
+    [HideInInspector] public bool showcaseGlobalMute = false;
+
+    public void StopAllAudioForShowcase()
+    {
+        StopBGM();
+        StopCutsceneAudio();
+        SetRopePullSound(false);
+        StopGroundRunAudio();
+        SetRainAmbienceTarget(false, 0f, 0f);
+        if (sfxSource != null) sfxSource.Stop();
+        if (groundRunSource != null) groundRunSource.Stop();
+        if (ropeLoopSource != null) ropeLoopSource.Stop();
+        if (bgmSource != null) bgmSource.Stop();
+        if (balloonInflateVoices != null)
+        {
+            for (int i = 0; i < balloonInflateVoices.Length; i++)
+            {
+                if (balloonInflateRoutines != null && balloonInflateRoutines[i] != null)
+                {
+                    StopCoroutine(balloonInflateRoutines[i]);
+                    balloonInflateRoutines[i] = null;
+                }
+                if (balloonInflateVoices[i] != null) balloonInflateVoices[i].Stop();
+            }
+        }
+    }
+
     private void Awake()
     {
         if (Instance != null && Instance != this)
@@ -420,6 +447,7 @@ public class AudioManager : MonoBehaviour
 
     private void Start()
     {
+        if (showcaseGlobalMute) return;
         if (GameManager.Instance != null)
         {
             GameManager.Instance.OnStateChanged += HandleStateChanged;
@@ -681,6 +709,7 @@ public class AudioManager : MonoBehaviour
 
     public void PlayBGM(AudioClip clip, bool loop)
     {
+        if (showcaseGlobalMute) return;
         if (bgmSource == null) return;
         if (bgmFadeInRoutine != null)
         {
@@ -712,6 +741,43 @@ public class AudioManager : MonoBehaviour
             bgmFadeInRoutine = null;
         }
         if (bgmSource != null) bgmSource.Stop();
+    }
+
+    /// <summary>
+    /// เล่นเพลง BGM ประจำฤดู/โบนัส สำหรับหน้าต่าง Showcase (Week 08) เมื่อผู้ใช้เปิดเสียง
+    /// 0=Autumn, 1=Spring, 2=SpringBonus, 3=Winter, 4=Rainy, 5=RainyBonus, 6=Summer
+    /// </summary>
+    public void PlayShowcaseSeasonPreviewBgm(int stageIndex)
+    {
+        if (showcaseGlobalMute) return;
+
+        AudioClip targetClip = null;
+        bool enableRain = false;
+        float rainMult = 0f;
+
+        switch (stageIndex)
+        {
+            case 0: targetClip = bgmAutumn != null ? bgmAutumn : bgmMain; break;
+            case 1: targetClip = bgmSpring != null ? bgmSpring : bgmMain; break;
+            case 2: targetClip = bgmBonusMeat != null ? bgmBonusMeat : (bgmBonus != null ? bgmBonus : bgmSpring); break;
+            case 3: targetClip = bgmWinter != null ? bgmWinter : bgmMain; break;
+            case 4:
+                targetClip = bgmRainy != null ? bgmRainy : (bgmSummer != null ? bgmSummer : bgmMain);
+                enableRain = true;
+                rainMult = 0.72f;
+                break;
+            case 5:
+                targetClip = bgmBonusFruit != null ? bgmBonusFruit : (bgmBonus != null ? bgmBonus : bgmRainy);
+                enableRain = true;
+                rainMult = 0.45f;
+                break;
+            case 6:
+                targetClip = bgmSummer != null ? bgmSummer : bgmMain;
+                break;
+        }
+
+        SetRainAmbienceTarget(enableRain, rainMult, 0.30f);
+        PlayBGM(targetClip, true);
     }
 
     public AudioClip StageIntroBGM => bgmStageIntro;
@@ -785,6 +851,7 @@ public class AudioManager : MonoBehaviour
 
     public void PlayStageCutsceneBGM(int stage, bool isClear)
     {
+        if (showcaseGlobalMute) return;
         AudioClip clipToPlay;
         if (isClear)
         {
@@ -810,6 +877,7 @@ public class AudioManager : MonoBehaviour
 
     public bool PlayMainMenuCutsceneAudio()
     {
+        if (showcaseGlobalMute) return false;
         AudioClip menuClip = bgmMainMenuCutscene != null ? bgmMainMenuCutscene : bgmDefaultCutscene;
         if (menuClip == null) return false;
 
@@ -887,6 +955,7 @@ public class AudioManager : MonoBehaviour
 
     public void PlayCutsceneAudio(AudioClip clip, bool loop = false, float volumeScale = 1f)
     {
+        if (showcaseGlobalMute) return;
         EnsureAudioSources();
         if (cutsceneSource == null) return;
         CancelCutsceneFadeOut();
@@ -903,6 +972,7 @@ public class AudioManager : MonoBehaviour
 
     public void PlayCutsceneSFX(AudioClip clip, float volumeScale = 1f)
     {
+        if (showcaseGlobalMute) return;
         if (clip == null) return;
         EnsureAudioSources();
         if (cutsceneSource == null) return;
@@ -983,7 +1053,11 @@ public class AudioManager : MonoBehaviour
         return bgmStageIntro;
     }
 
-    public void PlayMainMenuBGM() => PlayBGM(bgmMainMenu != null ? bgmMainMenu : GetCurrentSeasonBGM(), false);
+    public void PlayMainMenuBGM()
+    {
+        if (showcaseGlobalMute) return;
+        PlayBGM(bgmMainMenu != null ? bgmMainMenu : GetCurrentSeasonBGM(), false);
+    }
 
     public void PlayStageIntroBGM(int stage = 1)
     {
@@ -1026,6 +1100,7 @@ public class AudioManager : MonoBehaviour
     /// </summary>
     public void SetRopePullSound(bool isPulling)
     {
+        if (showcaseGlobalMute) isPulling = false;
         if (seRopePull == null) return;
 
         if (ropeLoopSource != null)
@@ -1057,6 +1132,7 @@ public class AudioManager : MonoBehaviour
 
     public void PlayBalloonInflateAt(float worldX, BalloonColorType colorType = BalloonColorType.AutoByHP, bool isBoss = false)
     {
+        if (showcaseGlobalMute) return;
         if (seBalloonInflate == null) return;
         EnsureAudioSources();
         if (balloonInflateVoices == null || balloonInflateVoices.Length == 0)
@@ -1186,6 +1262,7 @@ public class AudioManager : MonoBehaviour
 
     private void TriggerGrassRunnerVoice(int slot, GroundRunnerRole role, float worldX, float baseInterval, float pitchScale, float volumeMultiplier, int instanceVariant, bool isCutscene)
     {
+        if (showcaseGlobalMute) return;
         AudioClip runClip = GetActiveGroundRunClip(out float surfaceVolMult);
         if (runClip == null) return;
         EnsureAudioSources();
@@ -1271,6 +1348,7 @@ public class AudioManager : MonoBehaviour
 
     private void PlayOneShot(AudioClip clip, float volumeScale = 1f)
     {
+        if (showcaseGlobalMute) return;
         if (clip == null || sfxSource == null) return;
         sfxSource.volume = 1f;
         sfxSource.PlayOneShot(clip, Mathf.Clamp(sfxVolume * volumeScale, 0f, 2.5f));

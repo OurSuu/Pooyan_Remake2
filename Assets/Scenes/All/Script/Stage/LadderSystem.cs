@@ -23,7 +23,35 @@ public class LadderSystem : MonoBehaviour
     private readonly Dictionary<Wolf, int> wolfSteps = new(); // เก็บว่าหมาตัวไหนอยู่ขั้นไหน
     private readonly HashSet<int> occupiedSteps = new(); // เช็คว่าขั้นไหนโดนยึดไปแล้วบ้าง
 
+    [HideInInspector] public bool isShowcaseMode = false;
+
     public float LadderX => ladderX;
+
+    public void ConfigureForShowcaseBooth(Transform scaledStageRoot, float scale)
+    {
+        isShowcaseMode = true;
+        if (scaledStageRoot != null)
+        {
+            Transform firstValid = null;
+            if (stepTransforms != null)
+            {
+                for (int i = 0; i < stepTransforms.Length; i++)
+                {
+                    if (stepTransforms[i] != null)
+                    {
+                        firstValid = stepTransforms[i];
+                        break;
+                    }
+                }
+            }
+
+            ladderX = firstValid != null
+                ? firstValid.position.x
+                : scaledStageRoot.TransformPoint(new Vector3(ladderX, 0f, 0f)).x;
+            ladderBottomY = scaledStageRoot.TransformPoint(new Vector3(0f, ladderBottomY, 0f)).y;
+        }
+        stepHeight *= scale;
+    }
 
     private void Awake()
     {
@@ -64,6 +92,7 @@ public class LadderSystem : MonoBehaviour
 
     private void TriggerLadderOverrun()
     {
+        if (isShowcaseMode) return;
         // หมามาเยอะไป ปีนกัดเลย
         var player = PlayerController.Instance != null ? PlayerController.Instance : FindAnyObjectByType<PlayerController>();
         if (player != null && player.State != PlayerState.Dead)
@@ -77,7 +106,7 @@ public class LadderSystem : MonoBehaviour
     {
         if (stepIndex.HasValue)
         {
-            if (stepTransforms != null && stepIndex.Value < stepTransforms.Length)
+            if (stepTransforms != null && stepIndex.Value >= 0 && stepIndex.Value < stepTransforms.Length && stepTransforms[stepIndex.Value] != null)
             {
                 return stepTransforms[stepIndex.Value].position.y;
             }

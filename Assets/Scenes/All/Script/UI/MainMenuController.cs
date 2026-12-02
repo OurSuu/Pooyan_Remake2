@@ -32,7 +32,21 @@ public class MainMenuController : MonoBehaviour
     private Coroutine balloonPopRoutine;
     private bool isStartingGame = false;
 
+    [HideInInspector] public bool isShowcaseMode = false;
+
+    public void PrepareForShowcaseCutsceneReplay()
+    {
+        isShowcaseMode = true;
+        isStartingGame = false;
+        isShowingLeaderboard = false;
+        if (titlePanel != null) titlePanel.SetActive(true);
+        if (leaderboardPanel != null) leaderboardPanel.SetActive(false);
+        SetCutsceneBalloonWaiting(true);
+        UpdateMenuSelection();
+    }
+
     public bool IsTitleVisible => titlePanel != null && titlePanel.activeInHierarchy;
+    public bool IsShowingLeaderboard => isShowingLeaderboard;
     public bool HasCutsceneDeliveredBalloon => hasCutsceneDeliveredBalloon;
     public RectTransform BalloonCursorRect => balloonCursor;
 
@@ -90,6 +104,12 @@ public class MainMenuController : MonoBehaviour
 
     private void Awake()
     {
+        if (isShowcaseMode)
+        {
+            SetCutsceneBalloonWaiting(true);
+            return;
+        }
+
         var cutscene = FindFirstObjectByType<StageCutsceneController>(FindObjectsInactive.Include);
         bool waitCutsceneBalloon = cutscene != null && cutscene.enableCutscenes && cutscene.playMainMenuLoop
                                    && PlayerPrefs.GetInt("ShowLeaderboardFirst", 0) != 1;
@@ -98,6 +118,12 @@ public class MainMenuController : MonoBehaviour
 
     private void Start()
     {
+        if (isShowcaseMode)
+        {
+            PrepareForShowcaseCutsceneReplay();
+            return;
+        }
+
         // ถ้าระบบส่งสัญญาณมาว่าเพิ่ง Game Over หรือเพิ่งกรอกชื่อเสร็จ ให้โชว์ Leaderboard ก่อนเลย!
         if (PlayerPrefs.GetInt("ShowLeaderboardFirst", 0) == 1)
         {
@@ -115,7 +141,7 @@ public class MainMenuController : MonoBehaviour
 
     private void Update()
     {
-        if (isStartingGame) return;
+        if (isShowcaseMode || isStartingGame) return;
 
         inputCooldown -= Time.deltaTime;
         toggleTimer -= Time.deltaTime;
@@ -180,7 +206,7 @@ public class MainMenuController : MonoBehaviour
         }
     }
 
-    private void ShowTitle()
+    public void ShowTitle()
     {
         isShowingLeaderboard = false;
         titlePanel.SetActive(true);
@@ -191,7 +217,7 @@ public class MainMenuController : MonoBehaviour
         if (lbUI != null) lbUI.RefreshLeaderboard();
     }
 
-    private void ShowLeaderboard()
+    public void ShowLeaderboard()
     {
         isShowingLeaderboard = true;
         if (!hasCutsceneDeliveredBalloon)

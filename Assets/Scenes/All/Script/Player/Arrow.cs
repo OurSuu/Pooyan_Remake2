@@ -24,6 +24,61 @@ public class Arrow : MonoBehaviour
 
     public Color MuzzleEffectColor => muzzleEffectColor;
 
+    public void ConfigureForShowcaseBooth(float scale, float leftBoundX, float rightBoundX, float customStickGroundY = float.NaN, bool audioEnabled = true)
+    {
+        showcaseScale = scale;
+        emitShowcaseAudio = audioEnabled;
+        if (!float.IsNaN(customStickGroundY))
+            stickGroundY = customStickGroundY;
+
+        transform.localScale = initialLocalScale * scale;
+        if (cachedRb != null)
+        {
+            cachedRb.linearVelocity = new Vector2(direction * speed * scale, 0f);
+        }
+        if (cachedRenderers != null)
+        {
+            for (int i = 0; i < cachedRenderers.Length; i++)
+            {
+                if (cachedRenderers[i] != null)
+                    cachedRenderers[i].maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
+            }
+        }
+        if (cachedTrailRenderers != null && initialTrailWidths != null)
+        {
+            for (int i = 0; i < cachedTrailRenderers.Length; i++)
+            {
+                if (cachedTrailRenderers[i] != null)
+                    cachedTrailRenderers[i].widthMultiplier = initialTrailWidths[i] * scale;
+            }
+        }
+        var particles = GetComponentsInChildren<ParticleSystem>(true);
+        for (int i = 0; i < particles.Length; i++)
+        {
+            var main = particles[i].main;
+            main.scalingMode = ParticleSystemScalingMode.Hierarchy;
+        }
+        destroyX = direction < 0f ? leftBoundX : -rightBoundX;
+    }
+
+    public void TriggerShowcaseVerticalDropToGround(float scale, float customStickGroundY, bool audioEnabled)
+    {
+        Initialize(-1f, null, null);
+        ConfigureForShowcaseBooth(scale, -999f, 999f, customStickGroundY, audioEnabled);
+        isDeflected = true;
+        speed = 0f;
+        direction = 0f;
+        transform.rotation = Quaternion.Euler(0f, 0f, 90f);
+
+        if (cachedCollider != null) cachedCollider.enabled = false;
+        if (cachedTrailFX != null) cachedTrailFX.StopTrailForPool();
+        if (cachedRb != null)
+        {
+            cachedRb.linearVelocity = new Vector2(0f, -3.2f * scale);
+            cachedRb.gravityScale = 1.6f * scale;
+        }
+    }
+
     private float direction; // ทิศทางที่ยิง (-1 ซ้าย, 1 ขวา)
     private Action<Arrow> onDestroy; // callback ตอนลูกธนูโดนทำลาย จะได้ไปบอก ArrowShooter
     private Action<Arrow> onReturnToPool; // callback ตอนคืนลูกธนูกลับเข้า Pool
@@ -37,11 +92,21 @@ public class Arrow : MonoBehaviour
     private SpriteRenderer[] cachedRenderers;
     private Color[] initialRendererColors;
     private ArrowTrailEffect cachedTrailFX;
+    private TrailRenderer[] cachedTrailRenderers;
+    private float[] initialTrailWidths;
+    private Vector3 initialLocalScale = Vector3.one;
+    private float baseDestroyX;
+    private float baseStickGroundY;
+    private float showcaseScale = 1f;
+    [HideInInspector] public bool emitShowcaseAudio = true;
     private static GameObject cachedGroundDustPrefab;
 
     private void Awake()
     {
         initialSpeed = speed > 0f ? speed : GameConstants.ArrowSpeed;
+        initialLocalScale = transform.localScale;
+        baseDestroyX = destroyX;
+        baseStickGroundY = stickGroundY;
         cachedRb = GetComponent<Rigidbody2D>();
         cachedCollider = GetComponent<Collider2D>();
         cachedRenderers = GetComponentsInChildren<SpriteRenderer>(true);
@@ -54,6 +119,16 @@ public class Arrow : MonoBehaviour
             }
         }
         cachedTrailFX = GetComponentInChildren<ArrowTrailEffect>(true);
+        cachedTrailRenderers = GetComponentsInChildren<TrailRenderer>(true);
+        if (cachedTrailRenderers != null)
+        {
+            initialTrailWidths = new float[cachedTrailRenderers.Length];
+            for (int i = 0; i < cachedTrailRenderers.Length; i++)
+            {
+                if (cachedTrailRenderers[i] != null)
+                    initialTrailWidths[i] = cachedTrailRenderers[i].widthMultiplier;
+            }
+        }
     }
 
     public void ApplyStyleOverride(Material trailMat, Color trailColor, Color sparkColor, Color muzzleColor)
@@ -115,7 +190,20 @@ public class Arrow : MonoBehaviour
         deflectedByWolf = null;
         isStuckInGround = false;
         speed = initialSpeed > 0f ? initialSpeed : GameConstants.ArrowSpeed;
+        destroyX = baseDestroyX;
+        stickGroundY = baseStickGroundY;
+        showcaseScale = 1f;
+        emitShowcaseAudio = true;
         transform.rotation = Quaternion.identity;
+        transform.localScale = initialLocalScale;
+        if (cachedTrailRenderers != null && initialTrailWidths != null)
+        {
+            for (int i = 0; i < cachedTrailRenderers.Length; i++)
+            {
+                if (cachedTrailRenderers[i] != null)
+                    cachedTrailRenderers[i].widthMultiplier = initialTrailWidths[i];
+            }
+        }
 
         direction = Mathf.Sign(moveDirection);
         if (direction == 0f) direction = -1f; // กันเหนียวไว้นิดนึง ถ้ามา 0 ให้ยิงซ้าย
@@ -307,8 +395,15 @@ public class Arrow : MonoBehaviour
 
         if (isShield)
         {
-            AudioManager.Instance?.PlayShieldBlock(); // เล่นเสียงตีเหล็กปึ้ง!
-            CartoonFXHelper.SpawnShieldParry(transform.position, parryRingMaterial);
+            if (emitShowcaseAudio)
+                AudioManager.Instance?.PlayShieldBlock(); // เล่นเสียงตีเหล็กปึ้ง!
+            CartoonFXHelper.SpawnShieldParry(
+                transform.position,
+                parryRingMaterial,
+                null,
+                showcaseScale,
+                transform.parent,
+                transform.parent != null && showcaseScale != 1f);
         }
         else if (wolf != null)
         {
@@ -320,8 +415,8 @@ public class Arrow : MonoBehaviour
 
         if (cachedRb != null)
         {
-            cachedRb.linearVelocity = new Vector2(0f, -4f); // พุ่งดิ่งลงพื้นอย่างรวดเร็ว
-            cachedRb.gravityScale = 2f;
+            cachedRb.linearVelocity = new Vector2(0f, -4f * showcaseScale); // พุ่งดิ่งลงพื้นอย่างรวดเร็ว
+            cachedRb.gravityScale = 2f * showcaseScale;
         }
     }
 
@@ -353,7 +448,8 @@ public class Arrow : MonoBehaviour
         transform.rotation = Quaternion.Euler(0f, 0f, 90f + slant);
 
         // เสียงปักพื้นทึบๆ แน่นๆ
-        AudioManager.Instance?.PlayRockHit();
+        if (emitShowcaseAudio)
+            AudioManager.Instance?.PlayRockHit();
 
         // พ่นฝุ่นผงเล็กๆ ตรงจุดที่ลูกธนูปักลงดิน
         SpawnGroundDust(new Vector3(transform.position.x, surfaceY, 0f));
@@ -369,8 +465,29 @@ public class Arrow : MonoBehaviour
         }
         if (cachedGroundDustPrefab != null)
         {
-            var dust = Instantiate(cachedGroundDustPrefab, pos, Quaternion.identity);
-            dust.transform.localScale = Vector3.one * 0.45f;
+            Transform parentContainer = showcaseScale != 1f ? transform.parent : null;
+            var dust = Instantiate(cachedGroundDustPrefab, pos, Quaternion.identity, parentContainer);
+            dust.transform.localScale = Vector3.one * (0.45f * showcaseScale);
+            bool insideBooth = showcaseScale != 1f;
+            foreach (var sr in dust.GetComponentsInChildren<SpriteRenderer>(true))
+            {
+                if (sr != null)
+                {
+                    sr.sortingOrder = Mathf.Max(sr.sortingOrder, 14);
+                    if (insideBooth) sr.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
+                }
+            }
+            foreach (var ps in dust.GetComponentsInChildren<ParticleSystem>(true))
+            {
+                var main = ps.main;
+                main.scalingMode = ParticleSystemScalingMode.Hierarchy;
+                var psr = ps.GetComponent<ParticleSystemRenderer>();
+                if (psr != null)
+                {
+                    psr.sortingOrder = Mathf.Max(psr.sortingOrder, 14);
+                    if (insideBooth) psr.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
+                }
+            }
         }
     }
 

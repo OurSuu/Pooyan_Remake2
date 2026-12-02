@@ -63,6 +63,108 @@ public class Wolf : MonoBehaviour
     protected float baseFloatSpeed;
     protected bool hasShield;
     protected bool canThrowRock;
+
+    [HideInInspector] public bool isShowcaseStationaryHover = false;
+    [HideInInspector] public bool isShowcaseFlowMode = false;
+    [HideInInspector] public bool emitShowcaseAudio = true;
+    [HideInInspector] public float showcaseScale = 1f;
+    [HideInInspector] public float showcaseDeadGroundY = float.NaN;
+    [HideInInspector] public float showcaseTargetCliffY = float.NaN;
+    [HideInInspector] public float showcaseWalkTargetGroundY = float.NaN;
+    [HideInInspector] public Transform showcaseTargetPlayer;
+
+    public void ConfigureForShowcaseBooth(bool stationaryHover, bool shieldEnabled, float scale, float customDeadGroundY, float customTopDestroyY, bool audioEnabled)
+    {
+        isShowcaseStationaryHover = stationaryHover;
+        emitShowcaseAudio = audioEnabled;
+        showcaseScale = scale;
+        showcaseDeadGroundY = customDeadGroundY;
+        hasShield = shieldEnabled;
+        canThrowRock = false;
+        state = WolfState.Floating;
+
+        if (shieldTransform != null)
+            shieldTransform.gameObject.SetActive(shieldEnabled);
+
+        if (balloon != null)
+        {
+            balloon.gameObject.SetActive(true);
+            balloon.EnsureBossFlashActive();
+            balloon.showcaseKeepParent = transform.parent;
+            balloon.showcaseTopDestroyY = customTopDestroyY;
+            balloon.showcaseFloatScale = scale;
+            balloon.emitShowcaseAudio = audioEnabled;
+        }
+
+        PlayFloatAnimation();
+    }
+
+    public void ConfigureForShowcaseFlow(float scale, float scaledWalkSpeed, float walkY, float cliffWorldY, float deadGroundWorldY, float topDestroyY, bool audioEnabled)
+    {
+        isShowcaseStationaryHover = false;
+        isShowcaseFlowMode = true;
+        emitShowcaseAudio = audioEnabled;
+        showcaseScale = scale;
+        walkSpeed = scaledWalkSpeed;
+        floatSpeed = baseFloatSpeed * scale;
+        showcaseWalkTargetGroundY = walkY;
+        groundY = walkY;
+        showcaseTargetCliffY = cliffWorldY;
+        cliffY = cliffWorldY;
+        showcaseDeadGroundY = deadGroundWorldY;
+        deadGroundY = deadGroundWorldY;
+        canThrowRock = false;
+
+        if (balloon != null)
+        {
+            balloon.showcaseKeepParent = transform.parent;
+            balloon.showcaseTopDestroyY = topDestroyY;
+            balloon.showcaseFloatScale = scale;
+            balloon.emitShowcaseAudio = audioEnabled;
+        }
+    }
+
+    public void ConfigureForShowcaseLadder(float scale, float scaledWalkSpeed, float scaledClimbSpeed, float walkY, float deadGroundWorldY, bool audioEnabled, Transform targetPlayer = null)
+    {
+        isShowcaseStationaryHover = false;
+        isShowcaseFlowMode = true;
+        emitShowcaseAudio = audioEnabled;
+        showcaseScale = scale;
+        walkSpeed = scaledWalkSpeed;
+        climbSpeed = scaledClimbSpeed;
+        groundY = walkY;
+        showcaseWalkTargetGroundY = walkY;
+        showcaseDeadGroundY = deadGroundWorldY;
+        deadGroundY = deadGroundWorldY;
+        showcaseTargetPlayer = targetPlayer;
+        canThrowRock = false;
+        hasShield = false;
+        if (balloon != null) balloon.gameObject.SetActive(false);
+        state = WolfState.WalkingToLadder;
+        SetRunningVisual();
+    }
+
+    public void ConfigureForShowcaseBoulderCliff(float scale, float scaledWalkSpeed, bool audioEnabled)
+    {
+        isShowcaseStationaryHover = false;
+        isShowcaseFlowMode = true;
+        emitShowcaseAudio = audioEnabled;
+        showcaseScale = scale;
+        walkSpeed = scaledWalkSpeed;
+        canThrowRock = false;
+        hasShield = false;
+        isPushIdle = false;
+        if (balloon != null) balloon.gameObject.SetActive(false);
+        state = WolfState.ReachedCliff;
+        SetRunningVisual();
+        BoulderSystem.Instance?.RegisterWolfOnCliff(this);
+    }
+
+    public void SetShowcaseAudioEnabled(bool enabled)
+    {
+        emitShowcaseAudio = enabled;
+        if (balloon != null) balloon.emitShowcaseAudio = enabled;
+    }
     protected bool rapidFire = false;
 
     [Header("Heights")]
@@ -201,6 +303,43 @@ public class Wolf : MonoBehaviour
         PrewarmWolfFXPool(ref cachedBiteLadderFXPrefab, biteLadderFXPrefab, "FX/WolfBiteLadderFX", biteLadderPool, 2);
     }
 
+    private void SpawnShowcaseOneShotFX(
+        ref GameObject cachedPrefab,
+        GameObject inspectorPrefab,
+        string resourcePath,
+        Vector3 spawnPos,
+        float uniformScale,
+        Color? tintColor = null)
+    {
+        GameObject fxPrefab = ResolveWolfFXPrefab(ref cachedPrefab, inspectorPrefab, resourcePath);
+        if (fxPrefab == null) return;
+
+        GameObject fx = Instantiate(fxPrefab, spawnPos, Quaternion.identity, transform.parent);
+        fx.transform.localScale = fx.transform.localScale * uniformScale;
+        foreach (var sr in fx.GetComponentsInChildren<SpriteRenderer>(true))
+        {
+            if (sr != null)
+            {
+                sr.sortingOrder = Mathf.Max(sr.sortingOrder, 14);
+                sr.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
+            }
+        }
+        foreach (var ps in fx.GetComponentsInChildren<ParticleSystem>(true))
+        {
+            var main = ps.main;
+            main.scalingMode = ParticleSystemScalingMode.Hierarchy;
+            main.loop = false;
+            if (tintColor.HasValue) main.startColor = tintColor.Value;
+            var psr = ps.GetComponent<ParticleSystemRenderer>();
+            if (psr != null)
+            {
+                psr.sortingOrder = Mathf.Max(psr.sortingOrder, 14);
+                psr.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
+            }
+        }
+        Destroy(fx, 1.8f);
+    }
+
     private static void PrewarmWolfFXPool(
         ref GameObject cachedPrefab,
         GameObject inspectorPrefab,
@@ -285,6 +424,15 @@ public class Wolf : MonoBehaviour
             main.startColor = tintColor.Value;
         }
         pooledPS.transform.localScale = Vector3.one * uniformScale;
+        foreach (var sr in pooledPS.GetComponentsInChildren<SpriteRenderer>(true))
+        {
+            if (sr != null) sr.maskInteraction = uniformScale != 1f ? SpriteMaskInteraction.VisibleInsideMask : SpriteMaskInteraction.None;
+        }
+        foreach (var p in pooledPS.GetComponentsInChildren<ParticleSystem>(true))
+        {
+            var main = p.main;
+            main.scalingMode = ParticleSystemScalingMode.Hierarchy;
+        }
         pooledPS.transform.position = spawnPos;
         pooledPS.gameObject.SetActive(true);
         pooledPS.Clear(true);
@@ -491,7 +639,8 @@ public class Wolf : MonoBehaviour
             case WolfState.BlowingBalloon:
                 break;
             case WolfState.Floating:
-                UpdateFloating();
+                if (!isShowcaseStationaryHover)
+                    UpdateFloating();
                 break;
             case WolfState.Falling:
                 UpdateFalling();
@@ -528,9 +677,10 @@ public class Wolf : MonoBehaviour
         float distance = Mathf.Abs(transform.position.x - targetPos.x);
 
         // เฟส 1: หมาป่าที่เพิ่งขึ้นมาถึงหน้าผา ต้องวิ่ง (ท่า Run) ไปให้ถึงจุดต่อท้ายเพื่อน/หลังก้อนหินก่อน (หินยังไม่ขยับ)
+        float arriveTol = isShowcaseFlowMode ? Mathf.Max(0.008f, 0.03f * showcaseScale) : 0.03f;
         if (!isPushingMember)
         {
-            if (distance > 0.03f)
+            if (distance > arriveTol)
             {
                 bool movingRight = targetPos.x >= transform.position.x;
                 transform.position = Vector3.MoveTowards(transform.position, new Vector3(targetPos.x, targetPos.y, 0f), walkSpeed * Time.deltaTime);
@@ -561,7 +711,8 @@ public class Wolf : MonoBehaviour
         }
 
         // เฟส 2: อยู่ในกลุ่มดันหินแล้ว — ขณะที่หินกำลังเลื่อน ทุกตัวในแถวจะเล่นท่า Push ดันหินไปพร้อมกัน!
-        if (distance > 0.01f)
+        float pushTol = isShowcaseFlowMode ? Mathf.Max(0.003f, 0.012f * showcaseScale) : 0.01f;
+        if (distance > pushTol)
         {
             transform.position = Vector3.MoveTowards(transform.position, new Vector3(targetPos.x, targetPos.y, 0f), walkSpeed * Time.deltaTime);
 
@@ -613,9 +764,11 @@ public class Wolf : MonoBehaviour
     protected void StartBlowingBalloon()
     {
         state = WolfState.BlowingBalloon;
+        if (cachedSR != null) cachedSR.flipX = false;
         if (animator != null && animator.enabled) animator.Play("BlowBalloon");
         BalloonColorType bColor = balloon != null ? balloon.AssignedColorType : BalloonColorType.AutoByHP;
-        AudioManager.Instance?.PlayBalloonInflateAt(transform.position.x, bColor, this is BossWolf);
+        if (emitShowcaseAudio)
+            AudioManager.Instance?.PlayBalloonInflateAt(transform.position.x, bColor, this is BossWolf);
         StartCoroutine(BlowBalloonRoutine());
     }
 
@@ -643,6 +796,9 @@ public class Wolf : MonoBehaviour
         {
             TriggerGroundRunSFX(1.02f);
         }
+        if (cachedSR != null && Mathf.Abs(targetDropX - transform.position.x) > 0.01f)
+            cachedSR.flipX = targetDropX < transform.position.x;
+
         transform.position = Vector3.MoveTowards(transform.position, new Vector3(targetDropX, transform.position.y, 0f), walkSpeed * Time.deltaTime);
         if (Mathf.Abs(transform.position.x - targetDropX) < 0.05f)
         {
@@ -760,7 +916,9 @@ public class Wolf : MonoBehaviour
         if (hasShield) UpdateShield();
         if (canThrowRock) UpdateRockThrow();
 
-        float targetY = isDescendingStage ? groundY : cliffY;
+        float targetY = isDescendingStage
+            ? (!float.IsNaN(showcaseWalkTargetGroundY) ? showcaseWalkTargetGroundY : groundY)
+            : (!float.IsNaN(showcaseTargetCliffY) ? showcaseTargetCliffY : cliffY);
         if (isDescendingStage && transform.position.y <= targetY)
             OnReachedGround();
         else if (!isDescendingStage && transform.position.y >= targetY)
@@ -827,7 +985,8 @@ public class Wolf : MonoBehaviour
         {
             var rock = Instantiate(rockPrefab, transform.position, Quaternion.identity);
             rock.GetComponent<WolfProjectile>()?.LaunchAtPlayer(WolfProjectileType.Rock);
-            AudioManager.Instance?.PlayRockThrow();
+            if (emitShowcaseAudio)
+                AudioManager.Instance?.PlayRockThrow();
         }
 
         // 4. รอท่าปาหินจบ (0.3 วินาที) แล้วกลับสู่ท่าลอยตัวปกติ
@@ -843,10 +1002,11 @@ public class Wolf : MonoBehaviour
 
     protected virtual void UpdateFalling()
     {
-        transform.position += Vector3.down * (fallSpeed * Time.deltaTime);
-        if (transform.position.y <= deadGroundY)
+        float targetGroundY = !float.IsNaN(showcaseDeadGroundY) ? showcaseDeadGroundY : deadGroundY;
+        transform.position += Vector3.down * (fallSpeed * showcaseScale * Time.deltaTime);
+        if (transform.position.y <= targetGroundY)
         {
-            transform.position = new Vector3(transform.position.x, deadGroundY, 0f);
+            transform.position = new Vector3(transform.position.x, targetGroundY, 0f);
             state = WolfState.Dead;
 
             // นับคิลทันทีที่หมาป่าตกกระแทกพื้น (ไม่ต้องรอเฟดจาง 1 วินาที)
@@ -887,14 +1047,20 @@ public class Wolf : MonoBehaviour
     /// </summary>
     protected void SpawnGroundDust()
     {
-        Vector3 spawnPos = new Vector3(transform.position.x, deadGroundY, 0f);
+        float targetGroundY = !float.IsNaN(showcaseDeadGroundY) ? showcaseDeadGroundY : deadGroundY;
+        Vector3 spawnPos = new Vector3(transform.position.x, targetGroundY, 0f);
+        if (isShowcaseStationaryHover || isShowcaseFlowMode)
+        {
+            SpawnShowcaseOneShotFX(ref cachedGroundDustPrefab, groundDustPrefab, "FX/GroundDustImpactFX", spawnPos, showcaseScale, GetStageDustColor());
+            return;
+        }
         PlayPooledWolfFX(
             ref cachedGroundDustPrefab,
             groundDustPrefab,
             "FX/GroundDustImpactFX",
             groundDustPool,
             spawnPos,
-            1f,
+            showcaseScale,
             GetStageDustColor());
     }
 
@@ -941,6 +1107,11 @@ public class Wolf : MonoBehaviour
 
     protected virtual void OnReachedGround()
     {
+        if (isShowcaseFlowMode)
+        {
+            StartCoroutine(FadeAndDestroyRoutine());
+            return;
+        }
         state = WolfState.WalkingToLadder;
         if (balloon != null) balloon.gameObject.SetActive(false);
         SetRunningVisual();
@@ -949,6 +1120,11 @@ public class Wolf : MonoBehaviour
 
     protected virtual void OnReachedCliff()
     {
+        if (isShowcaseFlowMode)
+        {
+            StartCoroutine(FadeAndDestroyRoutine());
+            return;
+        }
         // ถ้าเป็นด่านโบนัสปาเนื้อ หมาป่าที่ลอยพ้นขอบบนให้หายไปเลย (ไม่ไปสะสมผลักหินยักษ์ เพราะด่านโบนัสห้ามตาย!)
         if (GameManager.Instance != null && GameManager.Instance.IsBonus)
         {
@@ -971,7 +1147,7 @@ public class Wolf : MonoBehaviour
 
     protected void TriggerGroundRunSFX(float pitchScale = 1f)
     {
-        if (!playGroundRunSFX || Time.deltaTime <= 0f || AudioManager.Instance == null) return;
+        if (!emitShowcaseAudio || !playGroundRunSFX || Time.deltaTime <= 0f || AudioManager.Instance == null) return;
         AudioManager.Instance.NotifyWolfGrassRun(GetInstanceID(), transform.position.x, pitchScale, groundRunStepInterval);
     }
 
@@ -987,9 +1163,12 @@ public class Wolf : MonoBehaviour
 
         TriggerGroundRunSFX(0.95f);
         float targetX = ladder.LadderX;
+        if (cachedSR != null && Mathf.Abs(targetX - transform.position.x) > 0.01f)
+            cachedSR.flipX = targetX < transform.position.x;
+
         transform.position = Vector3.MoveTowards(transform.position, new Vector3(targetX, groundY, 0f), walkSpeed * Time.deltaTime);
 
-        if (Mathf.Abs(transform.position.x - targetX) < 0.05f)
+        if (Mathf.Abs(transform.position.x - targetX) < (isShowcaseFlowMode ? Mathf.Max(0.015f, 0.05f * showcaseScale) : 0.05f))
         {
             
             var stepIndex = ladder.TryReserveStepForWolf(this);
@@ -997,7 +1176,7 @@ public class Wolf : MonoBehaviour
             {
                 reservedStepIndex = stepIndex.Value;
                 state = WolfState.Climbing;
-                AudioManager.Instance?.PlayLadderClimb();
+                if (emitShowcaseAudio) AudioManager.Instance?.PlayLadderClimb();
             }
             else
             {
@@ -1017,16 +1196,28 @@ public class Wolf : MonoBehaviour
         {
             reservedStepIndex = stepIndex.Value;
             state = WolfState.Climbing;
-            AudioManager.Instance?.PlayLadderClimb();
+            if (emitShowcaseAudio) AudioManager.Instance?.PlayLadderClimb();
         }
     }
 
     protected void UpdateClimbing()
     {
-        if (animator != null && animator.enabled)
+        if (animator != null)
         {
-            int hash = animator.HasState(0, AnimHashClimb) ? AnimHashClimb : AnimHashClimbUpper;
-            animator.Play(hash);
+            int hash = 0;
+            if (animator.HasState(0, AnimHashClimb)) hash = AnimHashClimb;
+            else if (animator.HasState(0, AnimHashClimbUpper)) hash = AnimHashClimbUpper;
+
+            if (hash != 0)
+            {
+                if (!animator.enabled) animator.enabled = true;
+                animator.Play(hash);
+            }
+            else if (spriteWaitLadder != null && cachedSR != null)
+            {
+                animator.enabled = false;
+                cachedSR.sprite = spriteWaitLadder;
+            }
         }
         var ladder = LadderSystem.Instance;
         if (ladder == null) { DestroyWolf(); return; }
@@ -1034,10 +1225,11 @@ public class Wolf : MonoBehaviour
         float stepY = ladder.GetStepY(this, reservedStepIndex);
         transform.position = Vector3.MoveTowards(transform.position, new Vector3(ladder.LadderX, stepY, 0f), climbSpeed * Time.deltaTime);
 
-        if (Mathf.Abs(transform.position.y - stepY) < 0.05f)
+        if (Mathf.Abs(transform.position.y - stepY) < (isShowcaseFlowMode ? Mathf.Max(0.015f, 0.05f * showcaseScale) : 0.05f))
         {
             state = WolfState.WaitingOnLadder;
             ladder.OnWolfReachedStep(this, reservedStepIndex.Value);
+            if (isShowcaseFlowMode) biteTimer = 0.9f;
             
             if (cachedSR != null) cachedSR.flipX = false;
         }
@@ -1068,6 +1260,11 @@ public class Wolf : MonoBehaviour
     protected void SpawnLadderBiteFX(bool isHit)
     {
         Vector3 fxPos = GetMouthWorldPosition();
+        if (isShowcaseStationaryHover || isShowcaseFlowMode)
+        {
+            SpawnShowcaseOneShotFX(ref cachedBiteLadderFXPrefab, biteLadderFXPrefab, "FX/WolfBiteLadderFX", fxPos, showcaseScale * (isHit ? 1.15f : 0.95f));
+            return;
+        }
         PlayPooledWolfFX(
             ref cachedBiteLadderFXPrefab,
             biteLadderFXPrefab,
@@ -1082,6 +1279,21 @@ public class Wolf : MonoBehaviour
     /// </summary>
     public bool IsPlayerInBiteRange()
     {
+        if (isShowcaseStationaryHover) return false;
+        if (isShowcaseFlowMode)
+        {
+            if (showcaseTargetPlayer == null) return false;
+            var pc = showcaseTargetPlayer.GetComponent<PlayerController>();
+            if (pc == null || pc.State == PlayerState.Dead) return false;
+
+            float xRange = 2.4f * showcaseScale;
+            if (Mathf.Abs(showcaseTargetPlayer.position.x - transform.position.x) > xRange) return false;
+
+            float pY = pc.MamaPigRenderer != null ? pc.MamaPigRenderer.transform.position.y : showcaseTargetPlayer.position.y;
+            float mY = transform.position.y + biteVerticalOffset * showcaseScale;
+            return Mathf.Abs(pY - mY) <= biteVerticalReach * showcaseScale;
+        }
+
         var player = PlayerController.Instance != null ? PlayerController.Instance : FindAnyObjectByType<PlayerController>();
         if (player == null || player.State == PlayerState.Dead || player.IsInvincible) return false;
 
@@ -1139,9 +1351,18 @@ public class Wolf : MonoBehaviour
                     animator.enabled = true;
                     animator.Update(0f);
                     animator.speed = 1f;
-                    animator.Play("BiteRobe", -1, 0f);
+                    int biteHash = Animator.StringToHash("BiteRobe");
+                    if (!animator.HasState(0, biteHash))
+                    {
+                        int fallbackHash = Animator.StringToHash("BiteArrow");
+                        biteHash = animator.HasState(0, fallbackHash) ? fallbackHash : 0;
+                    }
+                    if (biteHash != 0)
+                        animator.Play(biteHash, -1, 0f);
                 }
                 SpawnLadderBiteFX(isHit: false);
+                if (emitShowcaseAudio && isShowcaseFlowMode)
+                    AudioManager.Instance?.PlayWolfBite();
             }
             else if (biteInterval - biteTimer <= warningTime)
             {
@@ -1213,7 +1434,7 @@ public class Wolf : MonoBehaviour
         state = WolfState.Falling;
         WolfTracker.Instance?.UnregisterTargetWolf(this);
         SetFallingVisual();
-        AudioManager.Instance?.PlayWolfFall();
+        if (emitShowcaseAudio) AudioManager.Instance?.PlayWolfFall();
 
         canThrowRock = false;
         hasShield = false;
@@ -1240,7 +1461,7 @@ public class Wolf : MonoBehaviour
         state = WolfState.Falling;
         WolfTracker.Instance?.UnregisterTargetWolf(this);
         SetFallingVisual();
-        AudioManager.Instance?.PlayWolfFall();
+        if (emitShowcaseAudio) AudioManager.Instance?.PlayWolfFall();
 
         
         
@@ -1301,13 +1522,20 @@ public class Wolf : MonoBehaviour
         if (spawnBiteFX)
         {
             Vector3 fxPos = hitWorldPos ?? GetMouthWorldPosition();
-            PlayPooledWolfFX(
-                ref cachedBiteArrowFXPrefab,
-                biteArrowFXPrefab,
-                "FX/WolfBiteArrowFX",
-                biteArrowPool,
-                fxPos,
-                1f);
+            if (isShowcaseStationaryHover || isShowcaseFlowMode)
+            {
+                SpawnShowcaseOneShotFX(ref cachedBiteArrowFXPrefab, biteArrowFXPrefab, "FX/WolfBiteArrowFX", fxPos, showcaseScale);
+            }
+            else
+            {
+                PlayPooledWolfFX(
+                    ref cachedBiteArrowFXPrefab,
+                    biteArrowFXPrefab,
+                    "FX/WolfBiteArrowFX",
+                    biteArrowPool,
+                    fxPos,
+                    showcaseScale);
+            }
         }
     }
 
@@ -1325,10 +1553,14 @@ public class Wolf : MonoBehaviour
     public void TriggerBite()
     {
         if (state != WolfState.WaitingOnLadder) return;
-        var player = PlayerController.Instance != null ? PlayerController.Instance : FindAnyObjectByType<PlayerController>();
-        if (player != null && player.IsInvincible) return;
+        PlayerController targetPc = (isShowcaseFlowMode && showcaseTargetPlayer != null)
+            ? showcaseTargetPlayer.GetComponent<PlayerController>()
+            : (PlayerController.Instance != null ? PlayerController.Instance : FindAnyObjectByType<PlayerController>());
+        if (!isShowcaseFlowMode && targetPc != null && targetPc.IsInvincible) return;
+        if (targetPc != null && targetPc.State == PlayerState.Dead) return;
+
         state = WolfState.Biting;
-        AudioManager.Instance?.PlayWolfBite();
+        if (emitShowcaseAudio) AudioManager.Instance?.PlayWolfBite();
         SpawnLadderBiteFX(isHit: true);
         StartCoroutine(BiteAndDestroyRoutine());
     }
@@ -1337,18 +1569,39 @@ public class Wolf : MonoBehaviour
     {
         if (animator != null) 
         {
-            animator.speed = 1f; 
-            animator.Play("BiteRobe");
+            animator.enabled = true;
+            animator.speed = 1f;
+            int biteHash = Animator.StringToHash("BiteRobe");
+            if (!animator.HasState(0, biteHash))
+            {
+                int fallbackHash = Animator.StringToHash("BiteArrow");
+                biteHash = animator.HasState(0, fallbackHash) ? fallbackHash : 0;
+            }
+            if (biteHash != 0)
+                animator.Play(biteHash, -1, 0f);
         }
         
         // รอให้ท่ากัดเล่นจนจบก่อนค่อยหักเลือดและทำลายตัวเอง (สมมติท่ากัดยาว 0.5 วิ)
         yield return new WaitForSeconds(0.5f);
-        var player = PlayerController.Instance != null ? PlayerController.Instance : FindAnyObjectByType<PlayerController>();
-        player?.TakeDamage();
+        PlayerController targetPc = (isShowcaseFlowMode && showcaseTargetPlayer != null)
+            ? showcaseTargetPlayer.GetComponent<PlayerController>()
+            : (PlayerController.Instance != null ? PlayerController.Instance : FindAnyObjectByType<PlayerController>());
+
+        if (isShowcaseFlowMode)
+        {
+            if (cachedSR != null) cachedSR.color = Color.white;
+            targetPc?.TriggerShowcaseFallAndRespawn(showcaseScale, showcaseDeadGroundY, 1.35f, emitShowcaseAudio);
+            state = WolfState.WaitingOnLadder;
+            isBiting = false;
+            biteTimer = -0.5f;
+            yield break;
+        }
+        targetPc?.TakeDamage();
         DestroyWolf();
     }
     private void OnTriggerEnter2D(Collider2D other)
     {
+        if (isShowcaseFlowMode || isShowcaseStationaryHover) return;
         if (state == WolfState.Falling)
         {
             if (other.CompareTag(GameConstants.TagPlayer))

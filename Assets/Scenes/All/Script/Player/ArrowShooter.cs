@@ -28,6 +28,13 @@ public class ArrowShooter : MonoBehaviour
     private readonly List<Arrow> activeArrows = new(); // เก็บลูกธนูที่กำลังลอยอยู่ในจอ
     private readonly Queue<Arrow> arrowPool = new(); // Pool เก็บลูกธนูไว้ใช้ซ้ำ ลดการ Instantiate/Destroy ตอนยิงรัวๆ
 
+    [HideInInspector] public bool emitFireAudio = true;
+    [HideInInspector] public float showcaseFxScale = 1f;
+    [HideInInspector] public Transform showcaseFxParent;
+    public Arrow LastFiredArrow { get; private set; }
+    public IReadOnlyList<Arrow> ActiveArrows => activeArrows;
+    public Transform ShootPoint => shootPoint != null ? shootPoint : transform;
+
     public float RapidCooldown
     {
         get => rapidCooldown;
@@ -131,8 +138,16 @@ public class ArrowShooter : MonoBehaviour
             // โยน callback UnregisterArrow และ ReturnArrowToPool ไปด้วย พอมันพังจะได้คืนกลับเข้า Pool ทันที
             arrow.Initialize(shootDirection, UnregisterArrow, ReturnArrowToPool);
             activeArrows.Add(arrow);
-            CartoonFXHelper.SpawnMuzzleGust(shootPoint.position, shootDirection, arrow.MuzzleEffectColor);
+            CartoonFXHelper.SpawnMuzzleGust(
+                shootPoint.position,
+                shootDirection,
+                arrow.MuzzleEffectColor,
+                showcaseFxScale,
+                showcaseFxParent,
+                showcaseFxParent != null);
         }
+
+        LastFiredArrow = arrow;
 
         burstCount++;
         if (burstCount >= 2)
@@ -148,7 +163,8 @@ public class ArrowShooter : MonoBehaviour
             burstResetTimer = reloadCooldown;
         }
 
-        AudioManager.Instance?.PlayArrowFire(); // เล่นเสียงฟิ้ว!
+        if (emitFireAudio)
+            AudioManager.Instance?.PlayArrowFire(); // เล่นเสียงฟิ้ว!
         return true;
     }
 

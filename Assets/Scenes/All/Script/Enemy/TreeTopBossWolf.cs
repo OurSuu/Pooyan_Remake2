@@ -27,6 +27,44 @@ public class TreeTopBossWolf : MonoBehaviour
     private float fruitTimer;
     private bool isThrowing = false;
 
+    [HideInInspector] public bool isShowcaseMode = false;
+    [HideInInspector] public float showcaseScale = 1f;
+    [HideInInspector] public float showcaseMinWorldX = -4.8f;
+    [HideInInspector] public float showcaseMaxWorldX = 0.8f;
+    [HideInInspector] public float showcaseTopWorldY = 3.75f;
+    [HideInInspector] public float showcaseFruitDestroyY = -3f;
+    [HideInInspector] public Transform showcaseFruitContainer;
+    [HideInInspector] public bool emitShowcaseAudio = false;
+    [HideInInspector] public System.Action<WolfProjectile> onShowcaseFruitSpawned;
+
+    public void ConfigureForShowcaseBooth(float scale, Transform stageRoot, float interval, float fruitSpeedScale, float destroyWorldY, Transform fruitContainer, bool audioEnabled)
+    {
+        isShowcaseMode = true;
+        showcaseScale = scale;
+        emitShowcaseAudio = audioEnabled;
+        fruitThrowInterval = interval;
+        fruitFallSpeed = 3.0f * fruitSpeedScale;
+        showcaseFruitDestroyY = destroyWorldY;
+        showcaseFruitContainer = fruitContainer;
+
+        if (stageRoot != null)
+        {
+            showcaseMinWorldX = stageRoot.TransformPoint(new Vector3(walkMinX, 0f, 0f)).x;
+            showcaseMaxWorldX = stageRoot.TransformPoint(new Vector3(walkMaxX, 0f, 0f)).x;
+            showcaseTopWorldY = stageRoot.TransformPoint(new Vector3(0f, topY, 0f)).y;
+        }
+        walkSpeed *= scale;
+        transform.position = new Vector3((showcaseMinWorldX + showcaseMaxWorldX) * 0.5f, showcaseTopWorldY, 0f);
+        fruitTimer = 0.35f;
+        PlayRunAnimation();
+    }
+
+    public void ForceThrowFruitNow()
+    {
+        if (!isThrowing && fruitPrefab != null)
+            StartCoroutine(ThrowFruitRoutine());
+    }
+
     private void Awake()
     {
         if (spriteRenderer == null)
@@ -41,6 +79,7 @@ public class TreeTopBossWolf : MonoBehaviour
 
     private void Start()
     {
+        if (isShowcaseMode) return;
         if (fruitThrowInterval < 5.5f) fruitThrowInterval = 6.5f;
         transform.position = new Vector3((walkMinX + walkMaxX) * 0.5f, topY, 0f);
         fruitTimer = fruitThrowInterval;
@@ -49,6 +88,7 @@ public class TreeTopBossWolf : MonoBehaviour
 
     private void OnEnable()
     {
+        if (isShowcaseMode) return;
         if (fruitThrowInterval < 5.5f) fruitThrowInterval = 6.5f;
         fruitTimer = fruitThrowInterval;
         isThrowing = false;
@@ -70,14 +110,16 @@ public class TreeTopBossWolf : MonoBehaviour
     // ระบบเดินไป-กลับของบอสยอดไม้ เดินชนขอบแล้วหันหลังกลับ
     private void UpdateWalk()
     {
+        float minX = isShowcaseMode ? showcaseMinWorldX : walkMinX;
+        float maxX = isShowcaseMode ? showcaseMaxWorldX : walkMaxX;
         transform.position += Vector3.right * (walkDirection * walkSpeed * Time.deltaTime);
 
-        if (transform.position.x >= walkMaxX)
+        if (transform.position.x >= maxX)
         {
             walkDirection = -1;
             UpdateFacing();
         }
-        else if (transform.position.x <= walkMinX)
+        else if (transform.position.x <= minX)
         {
             walkDirection = 1;
             UpdateFacing();
@@ -138,8 +180,9 @@ public class TreeTopBossWolf : MonoBehaviour
     {
         if (fruitPrefab == null) return;
 
-        Vector3 spawnPos = transform.position + new Vector3(walkDirection * 0.3f, -0.25f, 0f);
-        var fruit = Instantiate(fruitPrefab, spawnPos, Quaternion.identity);
+        Vector3 spawnPos = transform.position + new Vector3(walkDirection * 0.3f * showcaseScale, -0.25f * showcaseScale, 0f);
+        Transform parentTarget = isShowcaseMode && showcaseFruitContainer != null ? showcaseFruitContainer : null;
+        var fruit = Instantiate(fruitPrefab, spawnPos, Quaternion.identity, parentTarget);
 
         // ถ้าใช้ Fruit.prefab ที่มี BonusFruit อยู่ ให้ยืมการตั้งค่ารูปผลไม้ (Strawberry/Cherry/Peach) ก่อนแล้วถอด BonusFruit ออก
         var bonusFruit = fruit.GetComponent<BonusFruit>();
@@ -154,8 +197,17 @@ public class TreeTopBossWolf : MonoBehaviour
         if (proj == null)
             proj = fruit.AddComponent<WolfProjectile>();
 
-        proj.LaunchDown(WolfProjectileType.Fruit, fruitFallSpeed);
-        AudioManager.Instance?.PlayFruitDrop();
+        if (isShowcaseMode)
+        {
+            proj.ConfigureForShowcaseFruit(fruitFallSpeed, showcaseScale, showcaseFruitDestroyY, emitShowcaseAudio);
+            onShowcaseFruitSpawned?.Invoke(proj);
+            if (emitShowcaseAudio) AudioManager.Instance?.PlayFruitDrop();
+        }
+        else
+        {
+            proj.LaunchDown(WolfProjectileType.Fruit, fruitFallSpeed);
+            AudioManager.Instance?.PlayFruitDrop();
+        }
     }
 
     // เปิด/ปิดบอสตัวนี้ตามด่าน (เปิดในด่านคี่ตั้งแต่ Stage 3 เป็นต้นไป)

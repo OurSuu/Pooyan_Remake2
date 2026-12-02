@@ -42,6 +42,54 @@ public class WolfProjectile : MonoBehaviour
     public static int ActiveRockCount { get; private set; } = 0;
     private bool countedAsRock = false;
     private bool hasGravity = false; // เปิดใช้แรงโน้มถ่วงสำหรับวิถีโค้ง
+    private float showcaseScale = 1f;
+    [HideInInspector] public float showcaseFloorWorldY = -4.5f;
+    [HideInInspector] public bool emitShowcaseAudio = true;
+
+    public void ConfigureForShowcaseBooth(Vector2 worldVelocity, float scale, float customArcGravity, float customDestroyY, bool audioEnabled, float customFloorWorldY = float.NaN)
+    {
+        type = WolfProjectileType.Rock;
+        gameObject.tag = GameConstants.TagEnemyProjectile;
+        showcaseScale = scale;
+        emitShowcaseAudio = audioEnabled;
+        if (!float.IsNaN(customFloorWorldY))
+            showcaseFloorWorldY = customFloorWorldY;
+        else
+            showcaseFloorWorldY = customDestroyY;
+        hasGravity = true;
+        velocity = worldVelocity;
+        arcGravity = customArcGravity;
+        destroyY = customDestroyY;
+        transform.localScale = transform.localScale * scale;
+        foreach (var sr in GetComponentsInChildren<SpriteRenderer>(true))
+        {
+            if (sr != null) sr.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
+        }
+    }
+
+    public void ConfigureForShowcaseFruit(float fallSpeedWorld, float scale, float customDestroyY, bool audioEnabled)
+    {
+        type = WolfProjectileType.Fruit;
+        gameObject.tag = GameConstants.TagEnemyProjectile;
+        showcaseScale = scale;
+        emitShowcaseAudio = audioEnabled;
+        hasGravity = false;
+        tumbleSpeed = 0f;
+        velocity = Vector2.down * fallSpeedWorld;
+        destroyY = customDestroyY;
+        transform.localScale = transform.localScale * scale;
+        foreach (var sr in GetComponentsInChildren<SpriteRenderer>(true))
+        {
+            if (sr != null) sr.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
+        }
+        foreach (var ps in GetComponentsInChildren<ParticleSystem>(true))
+        {
+            var m = ps.main;
+            m.scalingMode = ParticleSystemScalingMode.Hierarchy;
+            var psr = ps.GetComponent<ParticleSystemRenderer>();
+            if (psr != null) psr.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
+        }
+    }
 
     private void OnDestroy()
     {
@@ -191,7 +239,10 @@ public class WolfProjectile : MonoBehaviour
 
             if (player != null)
             {
-                player.TakeDamage(); // โดนตัวเต็มๆ ตายสถานเดียว
+                if (showcaseScale != 1f)
+                    player.TriggerShowcaseFallAndRespawn(showcaseScale, showcaseFloorWorldY, 1.35f, emitShowcaseAudio);
+                else
+                    player.TakeDamage(); // โดนตัวเต็มๆ ตายสถานเดียว
             }
             Destroy(gameObject); // ชนปุ๊บหายปั๊บ
             return;
@@ -217,13 +268,14 @@ public class WolfProjectile : MonoBehaviour
 
         if (fromShield)
         {
-            velocity = new Vector2(-velocity.x, -5f); // สะท้อนกลับไปทางเดิมแล้วร่วงลงพื้น
+            velocity = new Vector2(-velocity.x, -5f * showcaseScale); // สะท้อนกลับไปทางเดิมแล้วร่วงลงพื้น
         }
         else
         {
             // ถ้าชนขอบสิ่งกีดขวาง ให้ยังคงรักษาแรงพุ่งไปข้างหน้า (ไปทางแม่หมู) แล้วแฉลบร่วงลงมา
-            velocity = new Vector2(Mathf.Max(3f, Mathf.Abs(velocity.x) * 0.75f), -3.5f);
-            AudioManager.Instance?.PlayRockDestroy(); // เล่นเสียงหินกระทบ
+            velocity = new Vector2(Mathf.Max(3f * showcaseScale, Mathf.Abs(velocity.x) * 0.75f), -3.5f * showcaseScale);
+            if (emitShowcaseAudio)
+                AudioManager.Instance?.PlayRockDestroy(); // เล่นเสียงหินกระทบ
         }
 
         hasGravity = true;
@@ -239,13 +291,24 @@ public class WolfProjectile : MonoBehaviour
         if (type == WolfProjectileType.Rock)
         {
             SpawnBreakEffect(transform.position);
-            ScoreManager.Instance?.AddRockDestroyScore(transform.position);
-            AudioManager.Instance?.PlayRockDestroy();
+            if (showcaseScale == 1f)
+                ScoreManager.Instance?.AddRockDestroyScore(transform.position);
+            if (emitShowcaseAudio)
+                AudioManager.Instance?.PlayRockDestroy();
         }
         else
         {
-            ScoreManager.Instance?.AddFruitDestroyScore(transform.position);
-            AudioManager.Instance?.PlayFruitHit();
+            CartoonFXHelper.SpawnFlashStar(
+                transform.position,
+                new Color(1f, 0.85f, 0.25f, 1f),
+                0.4f * showcaseScale,
+                1.4f * showcaseScale,
+                parentContainer: showcaseScale != 1f ? transform.parent : null,
+                maskInsideBooth: showcaseScale != 1f);
+            if (showcaseScale == 1f)
+                ScoreManager.Instance?.AddFruitDestroyScore(transform.position);
+            if (emitShowcaseAudio)
+                AudioManager.Instance?.PlayFruitHit();
         }
 
         Destroy(gameObject); // ลบทิ้ง
@@ -264,7 +327,28 @@ public class WolfProjectile : MonoBehaviour
 
         if (prefab != null)
         {
-            var fx = Instantiate(prefab, pos, Quaternion.identity);
+            Transform parentContainer = showcaseScale != 1f ? transform.parent : null;
+            var fx = Instantiate(prefab, pos, Quaternion.identity, parentContainer);
+            fx.transform.localScale = fx.transform.localScale * showcaseScale;
+            foreach (var sr in fx.GetComponentsInChildren<SpriteRenderer>(true))
+            {
+                if (sr != null)
+                {
+                    sr.sortingOrder = Mathf.Max(sr.sortingOrder, 14);
+                    if (showcaseScale != 1f) sr.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
+                }
+            }
+            foreach (var p in fx.GetComponentsInChildren<ParticleSystem>(true))
+            {
+                var pMain = p.main;
+                pMain.scalingMode = ParticleSystemScalingMode.Hierarchy;
+                var psr = p.GetComponent<ParticleSystemRenderer>();
+                if (psr != null)
+                {
+                    psr.sortingOrder = Mathf.Max(psr.sortingOrder, 14);
+                    if (showcaseScale != 1f) psr.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
+                }
+            }
             var ps = fx.GetComponent<ParticleSystem>();
             if (ps != null)
             {
@@ -292,7 +376,28 @@ public class WolfProjectile : MonoBehaviour
 
         if (prefab != null)
         {
-            var fx = Instantiate(prefab, pos, Quaternion.identity);
+            Transform parentContainer = showcaseScale != 1f ? transform.parent : null;
+            var fx = Instantiate(prefab, pos, Quaternion.identity, parentContainer);
+            fx.transform.localScale = fx.transform.localScale * showcaseScale;
+            foreach (var sr in fx.GetComponentsInChildren<SpriteRenderer>(true))
+            {
+                if (sr != null)
+                {
+                    sr.sortingOrder = Mathf.Max(sr.sortingOrder, 14);
+                    if (showcaseScale != 1f) sr.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
+                }
+            }
+            foreach (var p in fx.GetComponentsInChildren<ParticleSystem>(true))
+            {
+                var pMain = p.main;
+                pMain.scalingMode = ParticleSystemScalingMode.Hierarchy;
+                var psr = p.GetComponent<ParticleSystemRenderer>();
+                if (psr != null)
+                {
+                    psr.sortingOrder = Mathf.Max(psr.sortingOrder, 14);
+                    if (showcaseScale != 1f) psr.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
+                }
+            }
             var ps = fx.GetComponent<ParticleSystem>();
             if (ps != null)
             {
